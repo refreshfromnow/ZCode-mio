@@ -11,6 +11,7 @@
 - Browser 支持多实例 tab；主入口的 Browser fallback 会优先切换到已有 Browser，而 新标签页里的 Browser 会新建独立 tab
 - Code Viewer 按稳定 `sourceKey` 复用 tab，避免同一文件重复堆叠
 - 各 workspace 的 tab registry 分开缓存在内存，切换时恢复对应 registry，不跨工作区搬迁 tab。
+- 有活动会话时，新标签页可打开该会话的[执行思维导图](./execution-mindmap.md)。
 
 ## 归属与操作契约
 

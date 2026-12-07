@@ -428,6 +428,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   handleOpenBrowserPermissionSettings,
   handleOpenWhiteboard,
   handleOpenDeveloperTools,
+  handleOpenExecutionMindmap,
   handleOpenFileManager,
   handleNavigateFileManager,
   handleCodeViewerFocusRequestApplied,
@@ -2283,6 +2284,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onOpenBrowserPermissionSettings={handleOpenBrowserPermissionSettings}
       onOpenWhiteboard={handleOpenWhiteboard}
       onOpenDeveloperTools={handleOpenDeveloperTools}
+      onOpenExecutionMindmap={handleOpenExecutionMindmap}
       onOpenFileManager={handleOpenFileManager}
       onNavigateFileManager={handleNavigateFileManager}
       onCodeViewerFocusRequestApplied={handleCodeViewerFocusRequestApplied}

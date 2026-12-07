@@ -2,6 +2,9 @@
 *.mjs text eol=lf
 *.sh  text eol=lf
 
+# 记忆提示词样本按发给模型的文本逐字比较。
+apps/zcode-cli/packages/core/tests/fixtures/memory/*.md text eol=lf
+
 # schema baseline 与运行时 dump 逐字节比对；Windows autocrlf 检出成 CRLF 会被
 # db:schema:check 误报为 schema 差异并阻断 pre-push，强制 LF。
 *.baseline.sql text eol=lf

@@ -120,6 +120,15 @@ export interface ModelTrajectorySidePaneTab {
   title?: string | null;
 }
 
+export interface ExecutionMindmapSidePaneTab {
+  id: string;
+  type: "execution-mindmap";
+  sessionId: string;
+  ownerTaskId?: string | null;
+  workspaceKey?: string | null;
+  openedAt?: number;
+}
+
 export interface PluginMarketSidePaneTab {
   id: "plugin-market";
   type: "plugin-market";
@@ -585,6 +594,7 @@ export type WorkspaceSidePaneTab =
   | TreemappingSidePaneTab
   | WhiteboardSidePaneTab
   | ModelTrajectorySidePaneTab
+  | ExecutionMindmapSidePaneTab
   | PluginMarketSidePaneTab
   | DeveloperToolsSidePaneTab
   | TerminalSidePaneTab
@@ -1219,6 +1229,7 @@ export function isSidePaneTabVisibleInScope(
     case "code-viewer":
     case "whiteboard":
     case "model-trajectory":
+    case "execution-mindmap":
     case "new-tab":
     case "terminal":
       return sidePaneOwnerKey(tab.ownerTaskId) === sidePaneOwnerKey(scope.ownerTaskId);
@@ -1926,6 +1937,18 @@ export function openModelTrajectorySidePane(
   },
 ): WorkspaceSidePaneState {
   return activateSidePaneTab(current, createModelTrajectorySidePaneTab(options));
+}
+
+export function openExecutionMindmapSidePane(
+  current: WorkspaceSidePaneState | null,
+  sessionId: string,
+): WorkspaceSidePaneState {
+  return activateSidePaneTab(current, {
+    type: "execution-mindmap",
+    id: `execution-mindmap:${sessionId}`,
+    sessionId,
+    openedAt: Date.now(),
+  });
 }
 
 export function activatePluginMarketSidePane(

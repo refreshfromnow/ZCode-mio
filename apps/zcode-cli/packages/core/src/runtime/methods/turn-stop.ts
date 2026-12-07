@@ -13,7 +13,17 @@ import {
   commitTurnRequestEntries,
   markRepairedStep,
 } from "./turn-output-token-continuation.js";
-import { createRuntimeAssistantEntry } from "../../agent/message-history.js";
+import {
+  createRuntimeAssistantEntry,
+  systemReminderAttachmentEntry,
+} from "../../agent/message-history.js";
+import {
+  coverageGapText,
+  coverageReminder,
+  latestCoverageUserText,
+  MAX_COVERAGE_CONTINUATIONS,
+  readExecutionCoverage,
+} from "../execution-coverage/contract.js";
 
 export interface AssistantPersistenceAnchor {
   latestAssistantMessageId: AgentRuntimeInternal["latestAssistantMessageId"];
@@ -208,17 +218,23 @@ export async function finishModelStepWithoutToolCalls(
     // 正常 text-only 是可续跑边界：assistant 已持久化，guide 以 user role 进入历史，
     // 保持同一 active turn 继续下一次 provider request，不改投 future queue。
     state.normalInputPreparationPending = "text_guide";
+    if (state.drainedSteerForNextRequest?.userSteered) state.coverageReviewSummary = undefined;
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
   }
-  const stopHookResult = await this.runStopHooks(
-    state.modelResponse,
-    state.toolCallCount,
-    state.turnTraceContext,
-    state.turnAbortSignal,
-    state.stopHookContinuationCount > 0,
-  );
-  if (this.shouldContinueAfterStopHooks(stopHookResult, state.stopHookContinuationCount)) {
+  const stopHookResult = state.coverageReviewSummary
+    ? undefined
+    : await this.runStopHooks(
+        state.modelResponse,
+        state.toolCallCount,
+        state.turnTraceContext,
+        state.turnAbortSignal,
+        state.stopHookContinuationCount > 0,
+      );
+  if (
+    stopHookResult &&
+    this.shouldContinueAfterStopHooks(stopHookResult, state.stopHookContinuationCount)
+  ) {
     state.stopHookContinuationCount += 1;
     // Stop 的上下文写在这次 assistant 之后；先写库再进历史和当前请求，冷恢复原样回放。
     const hookEntry = buildLifecycleHookContextEntry(
@@ -233,6 +249,30 @@ export async function finishModelStepWithoutToolCalls(
     );
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
+  }
+  const count = state.coverageContinuationCount ?? 0;
+  if (count < MAX_COVERAGE_CONTINUATIONS) {
+    const request =
+      state.currentUserMessageId === state.userMessageId
+        ? state.input
+        : (latestCoverageUserText(state.turnRequestState.entries) ?? "");
+    const report = await readExecutionCoverage(this, request, state.turnTraceContext);
+    const summary = report?.hasGaps ? coverageGapText(report) : undefined;
+    // 相同正文已在上一步复核，沿用正常回合结束处理。
+    if (summary !== undefined && summary !== state.coverageReviewSummary) {
+      const nextCount = count + 1;
+      const body = coverageReminder(summary, MAX_COVERAGE_CONTINUATIONS - nextCount);
+      await persistAnnouncements(
+        this,
+        state.turnRequestState,
+        [systemReminderAttachmentEntry("coverage_gap", body)],
+        state.turnTraceContext,
+      );
+      state.coverageContinuationCount = nextCount;
+      state.coverageReviewSummary = summary;
+      state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
+      return "continue";
+    }
   }
   if (state.activeTurn) {
     // FIFO barrier / reservation 阻止本轮安全 inline 时，仍保留既有权威 queue 兜底；

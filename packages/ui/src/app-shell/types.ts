@@ -344,6 +344,7 @@ export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackS
   handleOpenBrowserPermissionSettings: (origin: string) => void;
   handleOpenWhiteboard: () => void;
   handleOpenDeveloperTools: () => void;
+  handleOpenExecutionMindmap: () => void;
   handleOpenFileManager: (target?: FileManagerTarget) => void;
   handleNavigateFileManager: (tabId: string, source: CodeViewerSource) => void;
   handleCodeViewerFocusRequestApplied: (tabId: string, requestId: string) => void;

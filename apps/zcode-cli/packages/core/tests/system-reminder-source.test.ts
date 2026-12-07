@@ -28,6 +28,7 @@ const EXPECTED_SOURCES = [
   "read_truncation_notice",
   "tool_hook_context",
   "hook_context",
+  "coverage_gap",
   "task_status",
   "tool_result_warning",
   "resume_referenced_session_context",
@@ -84,6 +85,7 @@ describe("system reminder source descriptors", () => {
       "read_truncation_notice",
       "tool_hook_context",
       "hook_context",
+      "coverage_gap",
       "task_status",
       "tool_result_warning",
       "resume_referenced_session_context",
@@ -171,6 +173,7 @@ describe("system reminder source descriptors", () => {
   it("identifies source-owned reminders that project to mid-conversation system messages", () => {
     const nonMidConversationSystemSources = new Set<SystemReminderSource>([
       "gen_ui_state",
+      "coverage_gap",
       "context_prefix",
       "session_context",
       "conversation_fork",

@@ -97,6 +97,8 @@ Compact summary 应稳定覆盖这些信息：
 - 仍未完成的待办和不应再重复尝试的路径。
 - 对后续 agent 有用的环境、权限、模式和工具状态。
 
+涉及 API 或站点评估时，`<summary>` 应逐项保留历史中出现的域名、接口的方法和路径及其验证状态、每个域名三项基础检查的状态、JavaScript 资源及参数名称、全部 `[Fact: ...]`（包括负面结果）和仍开放的 `[Intent: ...]`。静态发现与实际请求分别注明，状态未知时保留为未知。详见[评估记录](../memory/execution-coverage.md)。
+
 Summary prompt 可以要求模型先写内部分析块，但进入 post-compact context 的内容必须是清洗后的 summary。ZCode 不应把 summary agent 的草稿推回主上下文。
 
 ### 1.5 Microcompact 和 full compact 的边界

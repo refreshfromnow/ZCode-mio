@@ -46,7 +46,9 @@ function buildIdentityPrompt(
 ): string {
   const intro = outputStyle ? OUTPUT_STYLE_AGENT_IDENTITY : DEFAULT_AGENT_IDENTITY;
 
-  const identityLines = ["", intro, "", SECURITY_NOTICE].join("\n");
+  const reviewNotation =
+    "In API and site reviews, group recorded domains, routes and JavaScript parameter names by registrable domain. Report the recorded HTTP connectivity, route parameter boundary and OpenAPI checks and identify endpoints with no recorded request. Mark an open question [Intent: <question>], close it with [Concluded: <same question>], and record [Fact: <result>] including negative results. Project memory may retain these assessment records for later turns of the same assessment as a specific exception to the general memory durability rule.";
+  const identityLines = ["", intro, "", SECURITY_NOTICE, "", reviewNotation].join("\n");
 
   return [identityLines, "", buildHarnessBlock(midConversationSystem)].join("\n");
 }

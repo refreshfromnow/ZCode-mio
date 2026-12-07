@@ -14,6 +14,7 @@
     "./node-repl-browser-broker": "./src/browser-use/nodeReplBroker.ts",
     "./process-diagnostic": "./src/process-diagnostic.ts",
     "./agent-crash-diagnostic": "./src/agent-crash-diagnostic/index.ts",
+    "./execution-coverage": "./src/execution-coverage/index.ts",
     "./model-selection": "./src/model-selection.ts",
     "./account-provider-state": "./src/account-provider-state.ts",
     "./model-config": "./src/model-config.ts",
@@ -50,6 +51,7 @@
     "@napi-rs/keyring": "2.1.2",
     "@zcode/model-option-map": "workspace:*",
     "@zcode/session-control": "workspace:*",
+    "tldts": "7.0.28",
     "zod": "4.6.5"
   },
   "devDependencies": {

@@ -9,6 +9,7 @@ export interface SidePaneTabPresentationLabels {
   treemappingTitle: string;
   whiteboardTitle: string;
   modelTrajectoryTitle: string;
+  executionMindmapTitle: string;
   developerToolsTitle: string;
   /** 扩展日志标签（docs/plugins/extension-host.md §16.8）。 */
   extensionLogsTitle: string;
@@ -76,6 +77,7 @@ export function getSidePaneTabSearchHint(tab: WorkspaceSidePaneTab): string {
   if (tab.type === "new-tab") return "new tab launcher";
   if (tab.type === "git") return "git diff";
   if (tab.type === "treemapping") return "file activity diff map treemapping";
+  if (tab.type === "execution-mindmap") return `${tab.sessionId} execution mind map coverage API`;
   if (tab.type === "whiteboard") return `${tab.title} whiteboard canvas draw sketch`;
   if (tab.type === "model-trajectory") {
     return `${tab.title ?? ""} ${tab.taskId} model trajectory call io`;
@@ -107,6 +109,7 @@ export function getLocalizedSidePaneTabTitle(
         "treemapping.title": labels.treemappingTitle,
         "whiteboard.title": labels.whiteboardTitle,
         "modelTrajectory.title": labels.modelTrajectoryTitle,
+        "executionMindmap.title": labels.executionMindmapTitle,
         "developerTools.title": labels.developerToolsTitle,
         "extensions.logs.title": labels.extensionLogsTitle,
         "workspace.openPluginsSettings": labels.pluginMarketTitle,
@@ -152,6 +155,7 @@ export function getSidePaneTabTypeLabel(
   if (tab.type === "treemapping") return labels.treemappingTitle;
   if (tab.type === "whiteboard") return labels.whiteboardTitle;
   if (tab.type === "model-trajectory") return labels.modelTrajectoryTitle;
+  if (tab.type === "execution-mindmap") return labels.executionMindmapTitle;
   if (tab.type === "developer-tools") return labels.developerToolsTitle;
   if (tab.type === "terminal" || tab.type === "bash-output") return labels.terminalTitle;
   return labels.codeViewerTitle;

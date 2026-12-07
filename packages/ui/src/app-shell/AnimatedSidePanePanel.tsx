@@ -43,6 +43,7 @@ import { GitPane } from "@/GitPane.js";
 import { TreemappingPane } from "@/TreemappingPane.js";
 import { WhiteboardPane } from "@/WhiteboardPane.js";
 import { ModelTrajectoryPane } from "@/ModelTrajectoryPane.js";
+import { ExecutionMindmapPane } from "@/execution-mindmap/index.js";
 import { PluginStorePage } from "@/settings/PluginStorePage.js";
 import { DeveloperToolsPane } from "@/DeveloperToolsPane.js";
 import { cn } from "@/components/lib/utils.js";
@@ -122,6 +123,7 @@ import {
   FileDiffIcon,
   FolderOpenIcon,
   EarthIcon,
+  NetworkIcon,
   GlobeIcon,
   MessageSquareTextIcon,
   PlusIcon,
@@ -346,6 +348,7 @@ export function AnimatedSidePanePanel({
   onOpenBrowserPermissionSettings,
   onOpenWhiteboard: _onOpenWhiteboard,
   onOpenDeveloperTools,
+  onOpenExecutionMindmap,
   onOpenFileManager,
   onNavigateFileManager,
   onCodeViewerFocusRequestApplied,
@@ -439,6 +442,7 @@ export function AnimatedSidePanePanel({
   onOpenBrowserPermissionSettings?: (origin: string) => void;
   onOpenWhiteboard: () => void;
   onOpenDeveloperTools: () => void;
+  onOpenExecutionMindmap: () => void;
   onOpenFileManager: (target?: FileManagerTarget) => void;
   onNavigateFileManager: (tabId: string, source: CodeViewerSource) => void;
   onCodeViewerFocusRequestApplied: (tabId: string, requestId: string) => void;
@@ -800,8 +804,16 @@ export function AnimatedSidePanePanel({
       icon: BugIcon,
       onOpen: onOpenDeveloperTools,
     },
+    "execution-mindmap": {
+      id: "execution-mindmap",
+      label: intl.formatMessage({ id: "executionMindmap.title" }),
+      description: intl.formatMessage({ id: "executionMindmap.description" }),
+      icon: NetworkIcon,
+      onOpen: onOpenExecutionMindmap,
+    },
   };
   const openTabLauncherItems: OpenTabLauncherItem[] = resolveOpenTabLauncherItemIds({
+    canOpenExecutionMindmap: Boolean(activeTaskId),
     canOpenSelectionSideConversation,
     canOpenSites,
     developerToolsEnabled,
@@ -927,6 +939,7 @@ export function AnimatedSidePanePanel({
         modelTrajectoryTitle: intl.formatMessage({
           id: "modelTrajectory.title",
         }),
+        executionMindmapTitle: intl.formatMessage({ id: "executionMindmap.title" }),
         newTabTitle: intl.formatMessage({ id: "sidePane.newTab" }),
         pluginMarketTitle: intl.formatMessage({ id: "workspace.openPluginsSettings" }),
         developerToolsTitle: intl.formatMessage({
@@ -1382,6 +1395,15 @@ export function AnimatedSidePanePanel({
                             workspaceIdentity={workspaceIdentity}
                             boardId={tab.boardId}
                           />
+                        ) : tab.type === "execution-mindmap" ? (
+                          isVisible && tab.id === contentActiveTabId && (
+                            <ExecutionMindmapPane
+                              sessionId={tab.sessionId}
+                              workspacePath={workspaceAbsPath}
+                              workspaceIdentity={workspaceIdentity}
+                              remoteSessionId={workspaceRemoteSessionId}
+                            />
+                          )
                         ) : tab.type === "model-trajectory" ? (
                           <ModelTrajectoryPane
                             taskId={tab.taskId}

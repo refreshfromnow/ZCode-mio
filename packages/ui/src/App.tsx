@@ -244,6 +244,7 @@ export function App({
     handleOpenGit,
     handleOpenWhiteboard,
     handleOpenDeveloperTools,
+    handleOpenExecutionMindmap,
     handleOpenExtensionView,
     handleOpenExtensionLogs,
     handleOpenFileManager,
@@ -1429,6 +1430,7 @@ export function App({
             handleOpenBrowserPermissionSettings={handleOpenBrowserPermissionSettings}
             handleOpenWhiteboard={handleOpenWhiteboard}
             handleOpenDeveloperTools={handleOpenDeveloperTools}
+            handleOpenExecutionMindmap={handleOpenExecutionMindmap}
             handleOpenFileManager={handleOpenFileManager}
             handleNavigateFileManager={handleNavigateFileManager}
             handleCodeViewerFocusRequestApplied={handleCodeViewerFocusRequestApplied}

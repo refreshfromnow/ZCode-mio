@@ -136,6 +136,10 @@ export interface RegularTurnLoopState {
   repeatedToolCallStreakCount: number;
   pendingStreamRecoveryRequest?: PendingStreamRecoveryRequest;
   stopHookContinuationCount: number;
+  /** Initialized on entering the regular loop for a new user turn. */
+  coverageContinuationCount?: number;
+  /** 上次已注入的缺项正文，供本轮比较和纯文本回复使用。 */
+  coverageReviewSummary?: string;
   /** 最终成功 product turn 的 raw transcript 起点；只有确认不再 continue 时才赋值。 */
   stableProductStartMessageId?: MessageId;
   /** 最终成功 assistant boundary；与 stableProductStartMessageId 成对出现。 */

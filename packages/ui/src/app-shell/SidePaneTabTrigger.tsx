@@ -28,6 +28,7 @@ import {
   SquareTerminalIcon,
   TerminalIcon,
   WaypointsIcon,
+  NetworkIcon,
   Workflow as WorkflowIcon,
   XIcon,
 } from "lucide-react";
@@ -349,6 +350,7 @@ export function SidePaneTabIcon({ tab }: { tab: WorkspaceSidePaneTab }) {
   if (tab.type === "model-trajectory") {
     return <WaypointsIcon className="size-3.5" />;
   }
+  if (tab.type === "execution-mindmap") return <NetworkIcon className="size-3.5" />;
 
   if (tab.type === "new-tab") return <FileIcon className="size-3.5" />;
   if (tab.type === "plugin-market") return <PuzzleIcon className="size-3.5" />;
@@ -566,6 +568,7 @@ export function getSidePaneTabTitle(
   if (tab.type === "model-trajectory") {
     return tab.title?.trim() || formatMessage({ id: "modelTrajectory.title" });
   }
+  if (tab.type === "execution-mindmap") return formatMessage({ id: "executionMindmap.title" });
 
   if (tab.type === "new-tab") return formatMessage({ id: "sidePane.newTab" });
   if (tab.type === "plugin-market") return formatMessage({ id: "workspace.openPluginsSettings" });

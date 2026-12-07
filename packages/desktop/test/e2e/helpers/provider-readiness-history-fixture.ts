@@ -86,7 +86,7 @@ export async function seedProviderReadinessHistoryFixture(
   } finally {
     database.close();
   }
-  writeTaskIndex(options, timestamps, history);
+  seedProviderReadinessTaskIndexFixture(options, timestamps, history);
 }
 
 interface ProviderReadinessHistoryTimestamps {
@@ -206,8 +206,8 @@ function writeHistorySession(
   }
 }
 
-function writeTaskIndex(
-  options: SeedProviderReadinessHistoryFixtureOptions,
+export function seedProviderReadinessTaskIndexFixture(
+  options: Pick<SeedProviderReadinessHistoryFixtureOptions, "e2eHomeDir" | "workspacePath">,
   timestamps: ProviderReadinessHistoryTimestamps,
   history: ProviderReadinessHistoryFixture,
 ): void {

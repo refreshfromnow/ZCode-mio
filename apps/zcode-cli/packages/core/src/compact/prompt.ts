@@ -30,6 +30,8 @@ Before providing your final summary, wrap your analysis in <analysis> tags to or
    - Note any security-relevant instructions or constraints the user stated (e.g., sensitive files or data to avoid, operations that must not be performed, credential or secret handling rules). These MUST be preserved verbatim in the summary so they continue to apply after compaction.
 2. Double-check for technical accuracy and completeness, addressing each required element thoroughly.
 
+For an API or site assessment, retain each recorded item separately in <summary>, grouped by business line (root domain). Include each hostname and its recorded HTTP connectivity, route parameter boundary and OpenAPI document checks. List each endpoint by method and path with its tested, unverified or unknown status. Distinguish references in static content from requests that actually ran. List each JavaScript resource and its parameter names. Preserve all [Fact: ...] entries including negative results, and each [Intent: ...] still open after its matching [Concluded: ...] records are applied. Keep credentials and parameter values out of the inventory.
+
 Your summary should include the following sections:
 
 1. Primary Request and Intent: Capture all of the user's explicit requests and intents in detail

@@ -1,0 +1,114 @@
+import { useMemo, useState } from "react";
+import { Network, SearchX } from "lucide-react";
+import { useZCodeIntl } from "@/i18n/IntlProvider.js";
+import type { ExecutionMindmapParams } from "./contract.js";
+import { MindmapCanvas } from "./MindmapCanvas.js";
+import { MindmapDetails } from "./MindmapDetails.js";
+import { MindmapToolbar } from "./MindmapToolbar.js";
+import { branchIds, filterTree, layoutTree } from "./layout.js";
+import { buildMindmap, message } from "./tree.js";
+import { useExecutionCoverageMindmap } from "./useExecutionCoverageMindmap.js";
+import { useMapViewport } from "./useMapViewport.js";
+
+export function ExecutionMindmapPane(params: ExecutionMindmapParams) {
+  const key = JSON.stringify([
+    params.remoteSessionId,
+    params.workspaceIdentity?.trim() || params.workspacePath,
+    params.sessionId,
+  ]);
+  return <SessionMindmap key={key} {...params} />;
+}
+
+function SessionMindmap(params: ExecutionMindmapParams) {
+  const { intl } = useZCodeIntl();
+  const data = useExecutionCoverageMindmap(params);
+  const { report, targets } = data;
+  const { tree, stats } = useMemo(
+    () => buildMindmap({ report, targets }, intl),
+    [report, targets, intl],
+  );
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [selectedId, setSelectedId] = useState<string>();
+  const filtered = useMemo(
+    () => (targets.length ? filterTree(tree, query) : undefined),
+    [query, targets, tree],
+  );
+  const searching = Boolean(query.trim());
+  const layout = useMemo(
+    () => layoutTree(filtered, expanded, searching),
+    [filtered, expanded, searching],
+  );
+  const viewport = useMapViewport(layout);
+  const selected = layout.nodes.find(({ node }) => node.id === selectedId)?.node;
+  function toggle(id: string) {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+  function changeQuery(value: string) {
+    setQuery(value);
+    viewport.reset();
+  }
+  const empty = data.status === "live" ? "empty" : "status." + data.status;
+  return (
+    <section
+      data-testid="execution-mindmap"
+      data-status={data.status}
+      aria-label={message(intl, "title")}
+      className="@container/mindmap flex h-full min-h-0 min-w-0 flex-col bg-background text-foreground"
+    >
+      <MindmapToolbar
+        intl={intl}
+        data={data}
+        stats={stats}
+        query={query}
+        setQuery={changeQuery}
+        expand={() => {
+          setQuery("");
+          setExpanded(branchIds(tree));
+          viewport.reset();
+        }}
+        collapse={() => {
+          setQuery("");
+          setExpanded(new Set());
+          setSelectedId(undefined);
+          viewport.reset();
+        }}
+        viewport={viewport}
+      />
+      <div className="relative flex min-h-0 flex-1">
+        <div
+          className="relative min-w-0 flex-1 overflow-hidden bg-background"
+          style={{
+            backgroundImage: "radial-gradient(circle, var(--color-border) 1px, transparent 1px)",
+            backgroundSize: "18px 18px",
+          }}
+        >
+          <MindmapCanvas
+            layout={layout}
+            viewport={viewport}
+            intl={intl}
+            expanded={expanded}
+            selectedId={selectedId}
+            searching={searching}
+            toggle={toggle}
+            select={(node) => setSelectedId(node.id)}
+          />
+          {!filtered && (
+            <div className="pointer-events-none absolute inset-0 grid place-content-center justify-items-center gap-2 px-5 text-center text-ui-base text-foreground-subtle">
+              {targets.length ? <SearchX className="size-6" /> : <Network className="size-6" />}
+              <p>{message(intl, targets.length ? "noMatch" : empty)}</p>
+            </div>
+          )}
+        </div>
+        {selected && (
+          <MindmapDetails node={selected} intl={intl} close={() => setSelectedId(undefined)} />
+        )}
+      </div>
+    </section>
+  );
+}

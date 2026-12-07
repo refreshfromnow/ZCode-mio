@@ -33,6 +33,7 @@ export const SYSTEM_REMINDER_PERSISTED_SOURCES = [
   "read_truncation_notice",
   "tool_hook_context",
   "hook_context",
+  "coverage_gap",
   "task_status",
   "tool_result_warning",
   "resume_referenced_session_context",
@@ -86,6 +87,7 @@ const NON_MID_CONVERSATION_SYSTEM_SOURCES = new Set<SystemReminderSource>([
   // 它在投影排序结束后才派生，到不了 MCS 合并；这里是防御性登记，顺序由派生步骤保证。
   "gen_ui_state",
   "session_context",
+  "coverage_gap",
   "context_prefix",
   // Fork 和辅助对话边界必须位于新问题之前；走 MCS 会被移到问题之后，改变上下文顺序。
   "conversation_fork",
@@ -133,6 +135,7 @@ const SYSTEM_REMINDER_DESCRIPTORS: Record<SystemReminderSource, DescriptorShape>
   // 生命周期 Hook（SessionStart / UserPromptSubmit / Stop）的附加上下文：先写库再进历史，冷恢复原样回放。
   // 修复原因：以前只写内存，冷恢复后丢失，provider 请求前缀改变、缓存失效。
   hook_context: descriptor("current_turn", "resume_history", true, "sr.hook_context"),
+  coverage_gap: descriptor("current_turn", "resume_history", true, "sr.coverage_gap"),
   memory_update: descriptor("current_turn", "per_current_turn", true, "sr.memory_update"),
   relevant_memory: descriptor("current_turn", "per_current_turn", true, "sr.relevant_memory"),
   runtime_mode: descriptor("current_turn", "per_current_turn", true, "sr.runtime_mode"),

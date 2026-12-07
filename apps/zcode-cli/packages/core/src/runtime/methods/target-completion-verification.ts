@@ -26,6 +26,7 @@ import { rebuildContextPrefix } from "./context-refresh.js";
 import { isStartPlanBusyStreamRecoveryFailure } from "./streaming-recovery.js";
 import { recordModelUsageFact } from "./usage-observability.js";
 import { runTargetCompletionVerificationWithTelemetry } from "./target-completion-verification-telemetry.js";
+import { coverageGapText, readExecutionCoverage } from "../execution-coverage/contract.js";
 
 export interface TargetCompletionVerificationResult {
   target: SessionGoal;
@@ -134,11 +135,19 @@ async function verifyTargetCompletion(
   // 修复原因：轮次结束后改 output style 等重建不带模型，默认写成 MCS 文案；
   // 不支持 MCS 的模型收到的 Harness 文案与实际送达方式矛盾，前缀缓存也失效。
   rebuildContextPrefix(this, { model });
+  const coverage = await readExecutionCoverage(this, input.target.objective, modelTraceContext);
+  const goalPrompt = formatGoalCompletionVerificationPrompt(input.target);
   const prepared = prepareRuntimeProviderRequest(this, {
     entries: withoutTrailingPendingAssistantToolCallEntries(
       this.messageHistory.borrowReadOnlyRuntimeEntries(),
     ),
-    prompt: formatGoalCompletionVerificationPrompt(input.target),
+    prompt: coverage?.hasGaps
+      ? [
+          goalPrompt,
+          "Check the report against the recorded requests. Claims of verified coverage require matching records. For a report-only goal, check that it identifies the results that remain unknown.",
+          coverageGapText(coverage),
+        ].join("\n\n")
+      : goalPrompt,
     tools: [],
     applyCacheControl: true,
     model,

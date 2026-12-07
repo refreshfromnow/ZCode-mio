@@ -198,6 +198,35 @@ modules:
       - packages/shared/src/agent-crash-diagnostic/contract.ts
     layers: {app: "."}
     owner: desktop
+  - id: execution-coverage
+    roots: [packages/shared/src/execution-coverage]
+    managed: true
+    requires: []
+    publicEntrypoints:
+      - packages/shared/src/execution-coverage/index.ts
+      - packages/shared/src/execution-coverage/contract.ts
+    layers: {domain: "."}
+    owner: agent
+  - id: execution-mindmap
+    roots: [packages/ui/src/execution-mindmap]
+    managed: true
+    requires: [execution-coverage, shared, ui]
+    publicEntrypoints:
+      - packages/ui/src/execution-mindmap/index.ts
+      - packages/ui/src/execution-mindmap/contract.ts
+    layers: {ui: "."}
+    owner: conversation
+  - id: cli-execution-coverage
+    roots:
+      - apps/zcode-cli/packages/core/src/runtime/execution-coverage
+      - apps/zcode-cli/packages/core/tests/execution-coverage
+    managed: true
+    requires: [execution-coverage, zcode-cli, provider-tool-rounds]
+    publicEntrypoints:
+      - apps/zcode-cli/packages/core/src/runtime/execution-coverage/index.ts
+      - apps/zcode-cli/packages/core/src/runtime/execution-coverage/contract.ts
+    layers: {app: "."}
+    owner: agent
   - id: conversation-telemetry-engine
     roots: [packages/shared/src/conversation-telemetry, packages/shared/vitest.config.ts]
     managed: true

@@ -5,6 +5,7 @@ import {
   persistAnnouncements,
 } from "./context-refresh.js";
 import { getTurnTools } from "./turn-tool-visibility.js";
+import { textOnlyCoverageModel } from "../execution-coverage/contract.js";
 import { refreshOffPeakTurnAfterTakeover } from "../off-peak/turn.js";
 import { appendRuntimeAgentListing } from "../helpers/agent-listing.js";
 import { beginLocalTurnPreparation } from "@zcode/contracts";
@@ -69,6 +70,7 @@ export async function runRegularTurnLoop(
   this: AgentRuntimeInternal,
   state: RegularTurnLoopState,
 ): Promise<void> {
+  state.coverageContinuationCount = 0;
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);
     refreshOffPeakTurnAfterTakeover(this, state);
@@ -263,17 +265,30 @@ export async function runRegularTurnLoop(
       iteration: state.toolCallCount === 0 ? 0 : Math.ceil(state.toolCallCount / 10),
     });
 
-    state.turnRequestState.toolSearchDelivery = prepared.delivery;
-    const result = await runModelBackedTurnStep.call(this, state, {
+    state.turnRequestState.toolSearchDelivery = state.coverageReviewSummary
+      ? undefined
+      : prepared.delivery;
+    const stepOptions = {
       drainedSteerForNextRequest,
       latestRealUserMessageIndex: providerProjection.diagnostics.latestRealUserMessageIndex,
       messages,
       sourceEntries: providerProjection.sourceEntries,
       originEntries: providerProjection.originEntries,
       requestEntries,
-      tools: prepared.request.tools,
-      toolSearch: prepared.toolSearch,
-    });
+      tools: state.coverageReviewSummary ? [] : prepared.request.tools,
+      toolSearch: state.coverageReviewSummary ? undefined : prepared.toolSearch,
+    };
+    const originalModel = state.model;
+    const reviewModel = state.coverageReviewSummary
+      ? textOnlyCoverageModel(originalModel, state.coverageReviewSummary)
+      : undefined;
+    if (reviewModel) state.model = reviewModel;
+    let result: Awaited<ReturnType<typeof runModelBackedTurnStep>>;
+    try {
+      result = await runModelBackedTurnStep.call(this, state, stepOptions);
+    } finally {
+      if (state.model === reviewModel) state.model = originalModel;
+    }
 
     if (result === "break") {
       break;

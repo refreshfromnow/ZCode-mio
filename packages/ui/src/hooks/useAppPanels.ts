@@ -40,6 +40,7 @@ import {
   closeCodeViewerSidePane,
   openWhiteboardSidePane,
   openModelTrajectorySidePane,
+  openExecutionMindmapSidePane,
   openTerminalSidePane,
   openSubagentSessionSidePane,
   openSubagentDirectorySidePane,
@@ -1275,6 +1276,12 @@ export function useAppPanels(options: {
     commitOpenedSidePaneState(activateNewTabSidePane);
   }, [commitOpenedSidePaneState, revealSidePaneForCurrentOwner]);
 
+  const handleOpenExecutionMindmap = useCallback(() => {
+    if (!activeTaskId) return;
+    revealSidePaneForCurrentOwner();
+    commitOpenedSidePaneState((current) => openExecutionMindmapSidePane(current, activeTaskId));
+  }, [activeTaskId, commitOpenedSidePaneState, revealSidePaneForCurrentOwner]);
+
   const handleOpenPluginMarket = useCallback(() => {
     revealSidePaneForCurrentOwner();
     commitOpenedSidePaneState(activatePluginMarketSidePane);
@@ -2153,6 +2160,7 @@ export function useAppPanels(options: {
     handleOpenTerminalTab,
     handleOpenModelTrajectory,
     handleOpenSubagentSession,
+    handleOpenExecutionMindmap,
     handleOpenBackgroundBash,
     handleOpenSubagentDirectory,
     handleSyncSubagentSessionTabs,
