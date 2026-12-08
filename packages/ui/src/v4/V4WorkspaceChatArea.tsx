@@ -101,6 +101,8 @@ export interface V4WorkspaceChatAreaProps {
   onOpenBackgroundBash?: (request: OpenBackgroundBashSideTabRequest) => void;
   onOpenSubagentSession?: (request: OpenScopedSubagentSideTabRequest) => void;
   onOpenSubagentDirectory?: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
+  onOpenExecutionMindmap?: () => void;
+  executionMindmapOpen?: boolean;
   onSyncSubagentSessionTabs?: (request: SyncSubagentSessionTabsRequest) => void;
   onOpenSelectionSideChat?: (request: OpenSelectionSideChatRequest) => void;
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
@@ -163,6 +165,8 @@ export function V4WorkspaceChatArea({
   onOpenSubagentSession,
   onOpenBackgroundBash,
   onOpenSubagentDirectory,
+  onOpenExecutionMindmap,
+  executionMindmapOpen,
   onSyncSubagentSessionTabs,
   onOpenSelectionSideChat,
   onOpenPlanDetail,
@@ -289,6 +293,8 @@ export function V4WorkspaceChatArea({
       onOpenSubagentSession,
       onOpenBackgroundBash,
       onOpenSubagentDirectory,
+      onOpenExecutionMindmap,
+      executionMindmapOpen,
       onSyncSubagentSessionTabs,
       onOpenSelectionSideChat,
       onOpenPlanDetail,
@@ -314,6 +320,7 @@ export function V4WorkspaceChatArea({
       readOnlyReason,
       allowEscapeStopOutsidePane,
       primaryPaneSessionId,
+      sessionId,
       activeSelectionSideChatSessionId,
       provider,
       onSessionCreated,
@@ -335,6 +342,8 @@ export function V4WorkspaceChatArea({
       onOpenSubagentSession,
       onOpenBackgroundBash,
       onOpenSubagentDirectory,
+      onOpenExecutionMindmap,
+      executionMindmapOpen,
       onSyncSubagentSessionTabs,
       onOpenSelectionSideChat,
       onOpenPlanDetail,

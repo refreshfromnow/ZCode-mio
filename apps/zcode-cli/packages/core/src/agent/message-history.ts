@@ -5,6 +5,7 @@ import { genUiModelContextSchema, type GenUiModelContext } from "@zcode/shared/g
 
 import {
   type RuntimeInputPresentation,
+  type bashResultForHistory,
   type ToolSearchAnnouncement,
   type ToolSearchMcpDelta,
   type ToolSearchDelivery,
@@ -118,6 +119,8 @@ export interface RuntimeMessageMetadata {
 export interface RuntimeMessageMessageEntry {
   /** 实际交付定义的内部记录，仅随有效 assistant 提交，不进入 provider 消息。 */
   toolSearchDelivery?: ToolSearchDelivery;
+  /** Bash 进程终态仅供读取会话记录，不进入模型消息。 */
+  bashResult?: ReturnType<typeof bashResultForHistory>;
   kind?: "message";
   message: ModelInputMessage;
   metadata?: RuntimeMessageMetadata;
@@ -635,17 +638,11 @@ export function createRuntimeToolResultEntry(
   content: ModelMessageContent,
   isError: boolean,
   modelCallWrapper?: ModelCallWrapper,
+  bashResult?: RuntimeMessageMessageEntry["bashResult"],
 ): RuntimeMessageMessageEntry {
-  return {
-    message: {
-      role: "tool",
-      content,
-      toolCallId,
-      toolName,
-      ...(modelCallWrapper ? { modelCallWrapper } : {}),
-      isError,
-    },
-  };
+  const message: ModelInputMessage = { role: "tool", content, toolCallId, toolName, isError };
+  if (modelCallWrapper) message.modelCallWrapper = modelCallWrapper;
+  return { message, ...(bashResult ? { bashResult } : {}) };
 }
 
 export function isKnownSystemReminderSource(value: unknown): value is SystemReminderSource {
@@ -673,6 +670,7 @@ export function cloneRuntimeMessageEntry(entry: RuntimeMessageEntry): RuntimeMes
   }
   return {
     message: cloneModelInputMessage(entry.message),
+    ...(entry.bashResult ? { bashResult: structuredClone(entry.bashResult) } : {}),
     metadata: cloneRuntimeMessageMetadata(entry.metadata),
     ...(entry.tokens ? { tokens: cloneTokenUsageInfo(entry.tokens) } : {}),
     ...(entry.toolSearchDelivery

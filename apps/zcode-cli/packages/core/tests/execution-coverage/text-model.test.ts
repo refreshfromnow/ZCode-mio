@@ -2,6 +2,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  createMessageId,
+  createPartId,
   createSessionId,
   type Model,
   type ModelEvent,
@@ -80,6 +82,7 @@ function makeModelRecorder(
 async function verifierRequestForObjective(
   objective: string,
   suffix: string,
+  includeCoverageRecords = false,
 ): Promise<ModelRequest> {
   const root = await mkdtemp(join(tmpdir(), "zcode-coverage-goal-"));
   const store = await createSqliteSessionStore({ dbPath: join(root, "session.sqlite") });
@@ -117,6 +120,48 @@ async function verifierRequestForObjective(
     await runtime.ensureSessionPersistedForExternalActivity(`/goal ${suffix}`);
     await store.setTarget({ sessionID: sessionId, objective });
     await runtime.executeTurn("The requested work has been reported.");
+    if (includeCoverageRecords) {
+      const records = [
+        {
+          url: "https://api.example.co.uk/v1/items?page=VALID_PAGE_VALUE",
+          output: { statusCode: 200 },
+        },
+        {
+          url: "https://api.example.co.uk/v1/items?page=INVALID_PAGE_VALUE",
+          output: { statusCode: 422 },
+        },
+        {
+          url: "https://www.example.co.uk/assets/app.js",
+          output: {
+            statusCode: 200,
+            body: 'new URL(location.href).searchParams.get("page");\nnew URL(location.href).searchParams.get("filter");',
+          },
+        },
+      ];
+      for (const [index, record] of records.entries()) {
+        const messageID = createMessageId(`${suffix}-coverage-record-${index}`);
+        await store.saveMessage({
+          id: messageID,
+          sessionID: sessionId,
+          role: "assistant",
+          time: { created: Date.now() + index },
+        });
+        await store.savePart({
+          id: createPartId(),
+          messageID,
+          sessionID: sessionId,
+          type: "tool",
+          callID: `${suffix}-coverage-call-${index}`,
+          tool: "WebFetch",
+          state: {
+            status: "completed",
+            input: { url: record.url },
+            output: record.output,
+            time: { start: Date.now() + index, end: Date.now() + index + 1 },
+          },
+        });
+      }
+    }
     await runtime.continueActiveTargetIfIdle({ verifyBeforeContinue: true });
 
     const request = requests.find((candidate) =>
@@ -279,15 +324,32 @@ describe("textOnlyCoverageModel", () => {
 
   it("adds historical gaps to a read-only coverage goal verifier and omits them for unrelated goals", async () => {
     const coverageRequest = await verifierRequestForObjective(
-      "Review API coverage at https://api.example.co.uk, including GET /v1/items.",
+      "Summarize the recorded API coverage for https://api.example.co.uk/v1/unobserved, https://www.example.co.uk/assets/app.js, and https://docs.example.co.uk/v1/guide. List any unknowns in those records.",
       "read-only-api-review",
+      true,
     );
     const coveragePrompt = JSON.stringify(coverageRequest.messages);
     expect(coverageRequest.tools).toEqual([]);
     expect(coveragePrompt).toContain("Coverage gaps in the supplied records:");
-    expect(coveragePrompt).toContain("HTTP connectivity");
-    expect(coveragePrompt).toContain("GET");
-    expect(coveragePrompt).toContain("/v1/items");
+    expect(coveragePrompt).toContain(
+      "For each registrable domain (business line), verify that HTTP connectivity, route parameter boundary, OpenAPI document checks, all discovered endpoints, and cross-combined JavaScript parameter names have matching completed request records",
+    );
+    expect(coveragePrompt).toContain(
+      "For a report-only goal, explicitly listed unknowns are acceptable",
+    );
+    expect(coveragePrompt).toContain(
+      "negative [Fact: ...] backed by recorded tool output",
+    );
+    expect(coveragePrompt).toContain("return passed: false");
+    expect(coveragePrompt).toContain(
+      "specify the highest-priority uncovered business line, endpoint, check, or JS parameter combination to test next in nextAction",
+    );
+    expect(coveragePrompt).toContain("api.example.co.uk");
+    expect(coveragePrompt).toContain("www.example.co.uk");
+    expect(coveragePrompt).toContain("docs.example.co.uk");
+    expect(coveragePrompt).toContain("/v1/unobserved");
+    expect(coveragePrompt).toContain("/assets/app.js");
+    expect(coveragePrompt).toContain("filter");
 
     const unrelatedRequest = await verifierRequestForObjective(
       "Write a short poem about a rainy afternoon.",

@@ -1,9 +1,14 @@
 import type { DomainCoverage, ExecutionCoverage, ExecutionCoverageInput } from "./types.js";
 import {
+  commandGoal,
   continuesCoverageReview,
   endpointPath,
+  goalCoverageTargets,
   httpUrl,
+  isCodeTask,
   isDocumentation,
+  isExecutionCoverageGoal,
+  isRegistrableHost,
   isScript,
   observeText,
   reviewTargets,
@@ -11,10 +16,11 @@ import {
   type AddReference,
 } from "./assets.js";
 import {
+  bashDiscoveryText,
   boundaryPairRecorded,
   decodeOutput,
   record,
-  requestFromCall,
+  requestsFromCall,
   type RecordedRequest,
 } from "./requests.js";
 
@@ -84,6 +90,7 @@ function observeOutput(
   source: URL | undefined,
   add: AddReference,
   fallback: URL | undefined,
+  targetRoots?: ReadonlySet<string>,
 ): void {
   const pending: unknown[] = [output];
   const visited = new Set<object>();
@@ -91,7 +98,7 @@ function observeOutput(
     const value = pending.pop();
     if (typeof value === "string") {
       const decoded = decodeOutput(value);
-      if (typeof decoded === "string") observeText(decoded, source, add, fallback);
+      if (typeof decoded === "string") observeText(decoded, source, add, fallback, targetRoots);
       else pending.push(decoded);
       continue;
     }
@@ -193,19 +200,73 @@ function summarize(domain: Domain, requestedNames: ReadonlySet<string>): DomainC
 }
 
 export function isExecutionCoverageRequest(request: string): boolean {
+  const goal = commandGoal(request);
+  if (goal !== undefined) return isExecutionCoverageGoal(goal);
   return continuesCoverageReview(request) || reviewTargets(request).length > 0;
+}
+
+interface ObservedCall {
+  requests: RecordedRequest[];
+  source?: URL;
+  output: unknown;
+  discoveryText?: string;
+}
+
+function observedGoalTargets(
+  messages: ExecutionCoverageInput["messages"],
+  calls: readonly ObservedCall[],
+): URL[] {
+  const origins = new Map<string, URL>();
+  const collect: AddReference = (_method, url) => {
+    if (!origins.has(url.origin) && isRegistrableHost(url.hostname)) {
+      origins.set(url.origin, new URL(url.origin));
+    }
+  };
+  for (const message of messages ?? []) observeText(message.text, undefined, collect);
+  for (const { requests, source, output, discoveryText } of calls) {
+    for (const request of requests) collect(request.method, request.url);
+    if (discoveryText) observeText(discoveryText, undefined, collect);
+    observeOutput(output, source, collect, undefined);
+  }
+  return [...origins.values()];
 }
 
 export function analyzeExecutionCoverage(input: ExecutionCoverageInput): ExecutionCoverage {
   let targets = reviewTargets(input.request);
-  if (!targets.length && continuesCoverageReview(input.request)) {
+  const goalObjective = isCodeTask(input.request) ? undefined : input.goalObjective;
+  const objective = goalObjective ?? commandGoal(input.request);
+  const goalTargets = objective ? goalCoverageTargets(objective) : [];
+  if (goalObjective) targets.push(...goalTargets);
+  const inferTargets =
+    !goalTargets.length && Boolean(objective && isExecutionCoverageGoal(objective));
+  if (inferTargets) {
+    for (const message of input.messages ?? []) {
+      if (message.role === "user") targets.push(...goalCoverageTargets(message.text));
+    }
+  }
+  if (!targets.length && !inferTargets && continuesCoverageReview(input.request)) {
     const messages = input.messages ?? [];
     for (let index = messages.length - 1; index >= 0 && !targets.length; index--) {
       const message = messages[index]!;
       if (message.role === "user") targets = reviewTargets(message.text);
     }
   }
-  if (!targets.length) return { businessLines: [], facts: [], openIntents: [], hasGaps: false };
+  if (!targets.length && !inferTargets) {
+    return { businessLines: [], facts: [], openIntents: [], hasGaps: false };
+  }
+  const calls: ObservedCall[] = (input.toolCalls ?? []).map((call) => {
+    const output = decodeOutput(call.output);
+    const requests = requestsFromCall(call, output);
+    return {
+      requests,
+      output,
+      source: requests.length === 1 ? requests[0]!.url : undefined,
+      discoveryText: requests.length ? undefined : bashDiscoveryText(call),
+    };
+  });
+  const explicitTargets = targets;
+  // 无地址的评估目标从当前会话推导范围，记忆和合成续跑提示不能引入新的根域名。
+  if (inferTargets) targets = [...explicitTargets, ...observedGoalTargets(input.messages, calls)];
   const lines = new Map<string, Map<string, Domain>>();
   const apiParameters = new Map<string, Set<string>>();
   for (const target of targets) lines.set(rootDomain(target.hostname)!, new Map());
@@ -225,17 +286,17 @@ export function analyzeExecutionCoverage(input: ExecutionCoverageInput): Executi
     }
     return domain;
   };
-  const add: AddReference = (method, url, names = [], origin) => {
+  const add: AddReference = (method, url, names = [], origin, rawPath = url.pathname) => {
     const domain = domainFor(url);
     if (!domain) return;
-    if (isScript(url)) {
-      const parameters = domain.scripts.get(url.pathname) ?? new Set<string>();
+    if (isScript(rawPath)) {
+      const parameters = domain.scripts.get(rawPath) ?? new Set<string>();
       for (const name of [...url.searchParams.keys(), ...names]) parameters.add(name);
-      domain.scripts.set(url.pathname, parameters);
+      domain.scripts.set(rawPath, parameters);
       return;
     }
-    if (url.pathname === "/" && !url.search && !origin) return;
-    const path = endpointPath(url);
+    if (rawPath === "/" && !url.search && !origin) return;
+    const path = endpointPath(rawPath);
     const key = `${method} ${path}`;
     const endpoint = domain.endpoints.get(key) ?? {
       method,
@@ -249,31 +310,33 @@ export function analyzeExecutionCoverage(input: ExecutionCoverageInput): Executi
     for (const name of [...url.searchParams.keys(), ...names]) endpoint.parameters.add(name);
     domain.endpoints.set(key, endpoint);
   };
+  const sourceTargets = explicitTargets.length ? explicitTargets : targets;
+  const targetRoots = new Set(sourceTargets.map((target) => rootDomain(target.hostname)!));
   const defaultSource =
-    new Set(targets.map((target) => target.origin)).size === 1 ? targets[0] : undefined;
+    new Set(sourceTargets.map((target) => target.origin)).size === 1 ? sourceTargets[0] : undefined;
   const readText = (text: string): void => {
-    observeText(text, undefined, add, defaultSource);
+    observeText(text, undefined, add, defaultSource, targetRoots);
   };
   readText(input.request);
+  if (goalObjective) readText(goalObjective);
   if (input.memoryText) readText(input.memoryText);
   for (const message of input.messages ?? []) readText(message.text);
 
-  for (const call of input.toolCalls ?? []) {
-    const output = decodeOutput(call.output);
-    const request = requestFromCall(call, output);
-    if (request) {
-      const { url, method, parameters } = request;
+  for (const { requests, output, source, discoveryText } of calls) {
+    for (const request of requests) {
+      const { url, method, parameters, rawPath = url.pathname } = request;
       const names = [...parameters.keys()].map((key) => key.slice(key.indexOf(":") + 1));
-      add(method, url, names, "request");
+      add(method, url, names, "request", rawPath);
       const domain = domainFor(url);
       if (domain && request.completed) {
         domain.http = true;
-        if ((method === "GET" || method === "HEAD") && isDocumentation(url)) domain.openApi = true;
-        const endpoint = domain.endpoints.get(`${method} ${endpointPath(url)}`);
+        const documentation = isDocumentation(rawPath);
+        if ((method === "GET" || method === "HEAD") && documentation) domain.openApi = true;
+        const endpoint = domain.endpoints.get(`${method} ${endpointPath(rawPath)}`);
         if (endpoint) {
           endpoint.tested = true;
           endpoint.requests.push(request);
-          if (!isDocumentation(url) && names.length) {
+          if (!documentation && names.length) {
             const root = rootDomain(url.hostname)!;
             const referenced = apiParameters.get(root) ?? new Set<string>();
             for (const name of names) referenced.add(name);
@@ -282,7 +345,15 @@ export function analyzeExecutionCoverage(input: ExecutionCoverageInput): Executi
         }
       }
     }
-    observeOutput(output, request?.url, add, defaultSource);
+    if (discoveryText) readText(discoveryText);
+    // 批次的公共输出没有单一响应来源。仅按其中明示的来源发现资产。
+    observeOutput(
+      output,
+      source,
+      add,
+      requests.length > 1 ? undefined : defaultSource,
+      targetRoots,
+    );
   }
   const businessLines = [...lines]
     .sort(([a], [b]) => a.localeCompare(b))
@@ -302,5 +373,11 @@ export function analyzeExecutionCoverage(input: ExecutionCoverageInput): Executi
           domain.scripts.some((script) => script.unreferencedParameters.length > 0),
       ),
     );
-  return { businessLines, ...notes, hasGaps };
+  const targetHostnames = [...new Set(explicitTargets.map((target) => target.hostname))].sort();
+  return {
+    businessLines,
+    ...notes,
+    hasGaps,
+    ...(targetHostnames.length ? { targetHostnames } : {}),
+  };
 }

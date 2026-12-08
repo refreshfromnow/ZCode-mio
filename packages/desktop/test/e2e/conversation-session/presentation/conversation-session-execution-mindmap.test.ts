@@ -14,11 +14,22 @@ import { selectV4TaskById, startNewV4Draft } from "#e2e/helpers/v4-conversation"
 const SESSION_ID = "sess_e2e_execution_mindmap_history";
 const SESSION_TITLE = "E2E_EXECUTION_MINDMAP_HISTORY";
 const TARGET_URL = "https://api.example.test/v1/items?page=1";
+const TARGET_NODE_ID = "targets/example.test";
+const TARGET_OBJECTIVE = "Assess API security coverage for the target website.";
+const MINDMAP_CAPSULE_SELECTOR =
+  '[data-testid="composer-status-row"] [data-status-capsule="mindmap"]';
+const INITIAL_USER_TEXT =
+  "Review API coverage for the target website. Goal: verify the items page parameter. [Intent: confirm page handling.]";
 const HISTORY_TURNS = 32;
 
 function insertMessage(
   database: DatabaseSync,
-  message: { data: Record<string, unknown>; id: string; timeCreated: number; timeUpdated: number },
+  message: {
+    data: Record<string, unknown>;
+    id: string;
+    timeCreated: number;
+    timeUpdated: number;
+  },
 ) {
   database
     .prepare(
@@ -35,7 +46,12 @@ function insertMessage(
 
 function insertPart(
   database: DatabaseSync,
-  part: { data: Record<string, unknown>; id: string; messageId: string; timestamp: number },
+  part: {
+    data: Record<string, unknown>;
+    id: string;
+    messageId: string;
+    timestamp: number;
+  },
 ) {
   database
     .prepare(
@@ -60,6 +76,7 @@ function seedExecutionMindmapHistory(homeDir: string, workspacePath: string) {
   const title = SESSION_TITLE;
   database.exec("BEGIN IMMEDIATE");
   try {
+    database.prepare("DELETE FROM session_target WHERE session_id = ?").run(SESSION_ID);
     database.prepare("DELETE FROM session WHERE id = ?").run(SESSION_ID);
     database
       .prepare(
@@ -84,6 +101,20 @@ function seedExecutionMindmapHistory(homeDir: string, workspacePath: string) {
         completedAt,
         createdAt,
       );
+    database
+      .prepare(
+        `INSERT INTO session_target (
+          session_id, target_id, objective, summary_title, status, token_budget,
+          tokens_used, time_used_seconds, time_created, time_updated
+        ) VALUES (?, ?, ?, null, 'active', null, 0, 0, ?, ?)`,
+      )
+      .run(
+        SESSION_ID,
+        "target_execution_mindmap_site_assessment",
+        TARGET_OBJECTIVE,
+        createdAt,
+        completedAt,
+      );
 
     for (let index = 0; index < HISTORY_TURNS; index += 1) {
       const at = createdAt + index * 1_000;
@@ -91,7 +122,7 @@ function seedExecutionMindmapHistory(homeDir: string, workspacePath: string) {
       const assistantId = `msg_execution_mindmap_assistant_${index}`;
       const userText =
         index === 0
-          ? `Review API coverage for ${TARGET_URL}. Goal: verify the items page parameter. [Intent: confirm page handling.]`
+          ? INITIAL_USER_TEXT
           : `E2E_EXECUTION_MINDMAP_HISTORY_TURN_${String(index).padStart(2, "0")}`;
       const assistantText =
         index === 0
@@ -104,7 +135,10 @@ function seedExecutionMindmapHistory(homeDir: string, workspacePath: string) {
         data: {
           agent: "zcode-agent",
           content: userText,
-          model: { modelID: "execution-mindmap-fixture", providerID: "local-fixture" },
+          model: {
+            modelID: "execution-mindmap-fixture",
+            providerID: "local-fixture",
+          },
           role: "user",
           time: { created: at },
         },
@@ -192,7 +226,7 @@ function seedExecutionMindmapHistory(homeDir: string, workspacePath: string) {
       sessionId: SESSION_ID,
       taskProviderId: "glm",
       title,
-      userText: `Review API coverage for ${TARGET_URL}. Goal: verify the items page parameter. [Intent: confirm page handling.]`,
+      userText: INITIAL_USER_TEXT,
     },
   );
 }
@@ -208,15 +242,14 @@ async function ensureMindmapSidePaneExpanded() {
   await addTab.waitForDisplayed({ timeout: 10_000 });
 }
 
-async function openMindmapFromLauncher() {
+async function openSidePaneLauncher() {
+  const filesItem = $('[data-state="active"] [data-side-pane-open-tab-item="files"]');
+  if (await filesItem.isDisplayed()) return;
+
   const addTab = await $("[data-side-pane-add-tab-trigger]");
   await addTab.waitForClickable({ timeout: 10_000 });
   await addTab.click();
-  const launcherItem = await $(
-    '[data-state="active"] [data-side-pane-open-tab-item="execution-mindmap"]',
-  );
-  await launcherItem.waitForClickable({ timeout: 10_000 });
-  await launcherItem.click();
+  await filesItem.waitForDisplayed({ timeout: 10_000 });
 }
 
 describe("V4 Execution mind map E2E", () => {
@@ -225,7 +258,7 @@ describe("V4 Execution mind map E2E", () => {
     await clearAppData();
   });
 
-  it("loads paged local history, searches and opens node details, and supports collapse and zoom", async function () {
+  it("opens from the status capsule and exercises local history and canvas controls", async function () {
     this.timeout(120_000);
     await waitForWorkspaceApp(DEFAULT_WORKSPACE, 45_000);
     const paths = getE2EAppDataPaths();
@@ -235,12 +268,34 @@ describe("V4 Execution mind map E2E", () => {
 
     await selectV4TaskById(SESSION_ID, 30_000);
     await startNewV4Draft();
+    expect(await $(MINDMAP_CAPSULE_SELECTOR).isExisting()).toBe(false);
     await ensureMindmapSidePaneExpanded();
+    await openSidePaneLauncher();
     expect(await $('[data-side-pane-open-tab-item="execution-mindmap"]').isExisting()).toBe(false);
 
     await selectV4TaskById(SESSION_ID, 30_000);
     await ensureMindmapSidePaneExpanded();
-    await openMindmapFromLauncher();
+    const goalCapsule = $('[data-testid="composer-status-row"] [data-status-capsule="goal"]');
+    await goalCapsule.waitForDisplayed({ timeout: 10_000 });
+    await openSidePaneLauncher();
+    await $('[data-state="active"] [data-side-pane-open-tab-item="files"]').waitForDisplayed();
+    await $('[data-state="active"] [data-side-pane-open-tab-item="terminal"]').waitForDisplayed();
+    expect(
+      await $(
+        '[data-state="active"] [data-side-pane-open-tab-item="execution-mindmap"]',
+      ).isExisting(),
+    ).toBe(false);
+
+    const mindmapCapsule = $(MINDMAP_CAPSULE_SELECTOR);
+    await mindmapCapsule.waitForClickable({ timeout: 10_000 });
+    expect(await mindmapCapsule.getAttribute("data-testid")).toBe(
+      "status-capsule-execution-mindmap",
+    );
+    await mindmapCapsule.click();
+    await browser.waitUntil(
+      async () => (await mindmapCapsule.getAttribute("aria-pressed")) === "true",
+      { timeout: 5_000, timeoutMsg: "打开导图后胶囊没有显示按下状态" },
+    );
 
     const pane = $('[data-testid="execution-mindmap"]');
     await pane.waitForDisplayed({ timeout: 15_000 });
@@ -249,6 +304,17 @@ describe("V4 Execution mind map E2E", () => {
       timeout: 30_000,
       timeoutMsg: "分页读取历史后导图没有进入 live 状态",
     });
+
+    const targetNodeSelector = `[data-testid="execution-mindmap-canvas"] [data-node-id="${TARGET_NODE_ID}"]`;
+    const initiallyExpandedNodes = [
+      '[data-testid="execution-mindmap-canvas"] [data-node-id="domains/example.test"]',
+      '[data-testid="execution-mindmap-canvas"] [data-node-id="gaps/example.test"]',
+      targetNodeSelector,
+    ];
+    for (const selector of initiallyExpandedNodes) {
+      await $(selector).waitForDisplayed({ timeout: 10_000 });
+    }
+    expect(await $(targetNodeSelector).getAttribute("aria-label")).toBe("example.test");
 
     const search = $('[data-testid="execution-mindmap"] input[type="search"]');
     await search.waitForDisplayed();
@@ -292,5 +358,22 @@ describe("V4 Execution mind map E2E", () => {
     expect(detailsText).toContain("api.example.test");
     expect(detailsText).toContain("/v1/items");
     expect(detailsText).toContain("GET");
+
+    await mindmapCapsule.click();
+    await pane.waitForDisplayed({ reverse: true, timeout: 10_000 });
+    await browser.waitUntil(
+      async () => (await mindmapCapsule.getAttribute("aria-pressed")) === "false",
+      { timeout: 5_000, timeoutMsg: "关闭导图后胶囊仍显示按下状态" },
+    );
+    await mindmapCapsule.click();
+    await pane.waitForDisplayed({ timeout: 15_000 });
+    await browser.waitUntil(
+      async () => (await mindmapCapsule.getAttribute("aria-pressed")) === "true",
+      { timeout: 5_000, timeoutMsg: "重新打开导图后胶囊没有显示按下状态" },
+    );
+    await browser.waitUntil(async () => (await pane.getAttribute("data-status")) === "live", {
+      timeout: 30_000,
+      timeoutMsg: "重新打开后导图没有进入 live 状态",
+    });
   });
 });

@@ -182,25 +182,55 @@ export function mapGoalStatus(status: GoalStatus): GoalState["status"] {
   }
 }
 
+function bashExecutionForOutput(
+  result: ToolResultPayload,
+  toolName?: string,
+): ToolOutput["bashExecution"] {
+  if (toolName !== "Bash") return;
+  if (result.bashExecution) return result.bashExecution;
+  // 旧的 Bash 结果事件把进程退出码保存在 command 运行统计中，正文通常只有命令输出。
+  const detail = result.perf?.detail;
+  if (detail?.kind !== "command") return;
+  const { status, exitCode, timedOut } = detail.command;
+  return {
+    status,
+    exitCode,
+    timedOut,
+    interrupted: status === "cancelled" || status === "timed_out" || timedOut === true,
+  };
+}
+
 // 终态截断全档统一：head+tail 各 32K，超出部分以 truncated.ref 按需拉取。
 // 阶段 ref 先用 toolCallId 占位（artifact 存取属传输外壳期）。
-export function buildToolOutput(result: ToolResultPayload, toolCallId: string): ToolOutput {
+export function buildToolOutput(
+  result: ToolResultPayload,
+  toolCallId: string,
+  toolName?: string,
+): ToolOutput {
   const text = result.content;
   // 模型可见文本只保留图片占位符，若 V4 output 不独立携带 display，
   // 实时投影和冷恢复都会丢失 CUA 截图。Node REPL 图片仍走 ToolCallRow.display 专用通道。
   const display = result.display?.kind === "node_repl_images" ? undefined : result.display;
+  const output: ToolOutput = { text, ...(display ? { display } : {}) };
+  const bashExecution = bashExecutionForOutput(result, toolName);
+  if (bashExecution) {
+    output.bashExecution =
+      result.truncated && display?.kind !== "bash_output"
+        ? { ...bashExecution, stdoutTruncated: true }
+        : bashExecution;
+  }
   const headBytes = PROTOCOL_V4_LIMITS.toolOutputFinalHeadBytes;
   const tailBytes = PROTOCOL_V4_LIMITS.toolOutputFinalTailBytes;
   const totalBytes = Buffer.byteLength(text, "utf8");
   if (totalBytes <= headBytes + tailBytes) {
-    return { text, ...(display ? { display } : {}) };
+    return output;
   }
   const buffer = Buffer.from(text, "utf8");
   const head = buffer.subarray(0, headBytes).toString("utf8");
   const tail = buffer.subarray(buffer.length - tailBytes).toString("utf8");
   return {
+    ...output,
     text: `${head}\n…\n${tail}`,
-    ...(display ? { display } : {}),
     truncated: { totalBytes, ref: `tool-output/${toolCallId}` },
   };
 }

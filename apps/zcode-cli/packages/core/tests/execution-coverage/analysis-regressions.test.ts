@@ -23,6 +23,15 @@ function fetchCall(
   return { toolCallId, toolName: "WebFetch", input: { url }, output, status };
 }
 
+function bashCall(
+  toolCallId: string,
+  command: string,
+  output: unknown,
+  status: CoverageToolCall["status"] = "completed",
+): CoverageToolCall {
+  return { toolCallId, toolName: "Bash", input: { command }, output, status };
+}
+
 function analyze(toolCalls: CoverageToolCall[], request = `Review API coverage for ${baseUrl}.`) {
   return analyzeExecutionCoverage({ request, toolCalls });
 }
@@ -98,6 +107,298 @@ describe("execution coverage analysis regressions", () => {
     expect(serialized).not.toContain("private-output.json");
   });
 
+  it("keeps curl -G data options as GET query parameters and redacts their values", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "curl-get-options",
+          `curl -g -sS -L --compressed --max-time 5 --connect-timeout 2 -H "Accept: application/json" -A "agent-private" -b "session=cookie-private" -u "reader:credential-private" -G --data-urlencode "filter=secret filter" --data "page=2" --url "https://reader:auth-private@api.example.test/v1/search?token=query-private"`,
+          { status: "completed", exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toContainEqual({
+      method: "GET",
+      path: "/v1/search",
+      parameters: ["filter", "page", "token"],
+      tested: true,
+    });
+    const serialized = JSON.stringify(report);
+    for (const secret of [
+      "secret filter",
+      "query-private",
+      "cookie-private",
+      "credential-private",
+      "auth-private",
+      "agent-private",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("keeps curl option values attached to their flags and encodes data-urlencode values", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "curl-short-option-bundle",
+          `curl -sSG -D short-headers-private.log -c short-cookie-private.jar -x proxy-private --data-urlencode "filter=a&shadow=private" --url "${baseUrl}/v1/get-short"`,
+          { status: "completed", exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+        ),
+        bashCall(
+          "curl-long-options",
+          `curl --silent --get --dump-header long-headers-private.log --cookie-jar long-cookie-private.jar --proxy proxy-private --data-urlencode "filter=b&shadow=private" --path-as-is --max-redirs 3 --connect-to "api.example.test:443:127.0.0.1" --http1.0 --url "${baseUrl}/v1/get-long"`,
+          { status: "completed", exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+        ),
+        bashCall(
+          "curl-data-binary",
+          `curl --silent --dump-header binary-headers-private.log --cookie-jar binary-cookie-private.jar --data-binary "payload=body-private" --path-as-is --max-redirs 3 --connect-to "api.example.test:443:127.0.0.1" --http1.0 --proxy proxy-private --url "${baseUrl}/v1/binary"`,
+          { status: "completed", exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1/get-short",
+          parameters: ["filter"],
+          tested: true,
+        }),
+        expect.objectContaining({
+          method: "GET",
+          path: "/v1/get-long",
+          parameters: ["filter"],
+          tested: true,
+        }),
+        expect.objectContaining({
+          method: "POST",
+          path: "/v1/binary",
+          parameters: ["payload"],
+          tested: true,
+        }),
+      ]),
+    );
+    const serialized = JSON.stringify(report);
+    for (const secret of [
+      "shadow",
+      "private",
+      "proxy-private",
+      "short-headers-private.log",
+      "short-cookie-private.jar",
+      "long-headers-private.log",
+      "long-cookie-private.jar",
+      "binary-headers-private.log",
+      "binary-cookie-private.jar",
+      "body-private",
+      "127.0.0.1",
+    ]) {
+      expect(serialized).not.toContain(secret);
+    }
+  });
+
+  it("preserves a dot segment in the literal URL when curl uses --path-as-is", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "curl-path-as-is-dot-segment",
+          `curl --path-as-is "${baseUrl}/catalog/./items?view=compact"`,
+          { status: "completed", exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toContainEqual({
+      method: "GET",
+      path: "/catalog/./items",
+      parameters: ["view"],
+      tested: true,
+    });
+    expect(domain(report).endpoints).not.toContainEqual(
+      expect.objectContaining({ path: "/catalog/items", tested: true }),
+    );
+  });
+
+  it("counts each request in a literal && batch with numeric exit code 0", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "literal-curl-and-batch",
+          `curl -sS "${baseUrl}/v1/batch-first" && curl -sS "${baseUrl}/v1/batch-second"`,
+          {
+            status: "completed",
+            exitCode: 0,
+            stdout: "HTTP/1.1 200 OK\r\n\r\nHTTP/1.1 200 OK\r\n\r\n",
+          },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ method: "GET", path: "/v1/batch-first", tested: true }),
+        expect.objectContaining({ method: "GET", path: "/v1/batch-second", tested: true }),
+      ]),
+    );
+    expect(domain(report).checks.parameterBoundary).toBe(false);
+  });
+
+  it("does not pair merged HTTP headers from a batch to infer a parameter boundary", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "curl-batch-with-merged-headers",
+          `curl -sS "${baseUrl}/v1/items?page=valid" && curl -sS "${baseUrl}/v1/items?page=invalid"`,
+          {
+            status: "completed",
+            exitCode: 0,
+            stdout:
+              'HTTP/1.1 200 OK\r\n\r\n{"success":true}\r\nHTTP/1.1 422 Unprocessable Entity\r\n\r\n{"success":false}',
+          },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toContainEqual(
+      expect.objectContaining({
+        method: "GET",
+        path: "/v1/items",
+        parameters: ["page"],
+        tested: true,
+      }),
+    );
+    expect(domain(report).checks.parameterBoundary).toBe(false);
+  });
+
+  it("uses only the final newline-separated command's exit code without an earlier response", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "curl-newline-prefix-failure",
+          `curl -sS "${baseUrl}/v1/newline-failed"\ncurl -sS "${baseUrl}/v1/newline-final"`,
+          {
+            status: "completed",
+            exitCode: 0,
+            stderr: "curl: (7) Failed to connect before the final request",
+            stdout: "HTTP/1.1 200 OK\r\n\r\n{}",
+          },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ method: "GET", path: "/v1/newline-failed", tested: false }),
+        expect.objectContaining({ method: "GET", path: "/v1/newline-final", tested: true }),
+      ]),
+    );
+    expect(domain(report).checks.http).toBe(true);
+    expect(domain(report).checks.parameterBoundary).toBe(false);
+  });
+
+  it("can confirm each earlier newline-separated HEAD request from distinct response headers", () => {
+    const firstUrl = `${baseUrl}/v1/head-first`;
+    const secondUrl = `${baseUrl}/v1/head-second`;
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "curl-newline-head-responses",
+          `curl -I "${firstUrl}"\ncurl -I "${secondUrl}"`,
+          {
+            status: "completed",
+            exitCode: 0,
+            stdout:
+              "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\nHTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n",
+          },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ method: "HEAD", path: "/v1/head-first", tested: true }),
+        expect.objectContaining({ method: "HEAD", path: "/v1/head-second", tested: true }),
+      ]),
+    );
+  });
+
+  it.each([
+    {
+      label: "an unlisted output command",
+      command: `curl -sS "${baseUrl}/v1/mixed?token=mixed-private" | python -c 'print(1)'`,
+      output: { status: "completed", exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+      path: "/v1/mixed",
+      parameters: ["token"],
+    },
+    {
+      label: "a dynamic request value",
+      command: `curl -sS "https://reader:dynamic-auth@api.example.test/v1/dynamic?page=$PAGE&token=dynamic-private"`,
+      output: { status: "completed", exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+      path: "/v1/dynamic",
+      parameters: ["page", "token"],
+    },
+    {
+      label: "a failed shell command",
+      command: `curl -sS "${baseUrl}/v1/failed?token=failed-private"`,
+      output: { status: "completed", exitCode: 22, stdout: "HTTP/1.1 200 OK" },
+      path: "/v1/failed",
+      parameters: ["token"],
+    },
+  ])("discovers but does not count $label as an individually tested request", (scenario) => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [bashCall(`curl-${scenario.path}`, scenario.command, scenario.output)],
+    });
+
+    expect(domain(report).endpoints).toContainEqual({
+      method: "GET",
+      path: scenario.path,
+      parameters: scenario.parameters,
+      tested: false,
+    });
+    expect(domain(report).checks.http).toBe(false);
+    for (const secret of [
+      "mixed-private",
+      "dynamic-auth",
+      "dynamic-private",
+      "failed-private",
+      "missing-private",
+    ]) {
+      expect(JSON.stringify(report)).not.toContain(secret);
+    }
+  });
+
+  it("does not count a literal curl batch without numeric exit code as individually tested", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        bashCall(
+          "curl-batch-missing-exit-code",
+          `curl -sS "${baseUrl}/v1/missing-exit-first?token=first-private" && curl -sS "${baseUrl}/v1/missing-exit-last?token=last-private"`,
+          { status: "completed", stdout: "HTTP/1.1 200 OK" },
+        ),
+      ],
+    });
+
+    expect(domain(report).endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "/v1/missing-exit-first", tested: false }),
+        expect.objectContaining({ path: "/v1/missing-exit-last", tested: false }),
+      ]),
+    );
+    expect(domain(report).checks.http).toBe(false);
+    expect(JSON.stringify(report)).not.toContain("first-private");
+    expect(JSON.stringify(report)).not.toContain("last-private");
+  });
+
   it.each([
     ["head -c 120", "-g -4 --http1.1"],
     ["head -c 120 | tail -n 1", "-6 --http2"],
@@ -127,6 +428,61 @@ describe("execution coverage analysis regressions", () => {
       expect.objectContaining({ method: "GET", path: "/v1/summary", tested: true }),
     );
     expect(JSON.stringify(report)).not.toContain("private-cookie");
+  });
+
+  it.each([
+    ["2>&1 between options", `curl -sS 2>&1 "${baseUrl}/v1/stderr-merge"`],
+    ["2>&1 after the URL", `curl -sS "${baseUrl}/v1/stderr-merge" 2>&1`],
+    ["2>/dev/null between options", `curl 2>/dev/null -sS "${baseUrl}/v1/stderr-discard"`],
+    ["2>/dev/null after the URL", `curl -sS "${baseUrl}/v1/stderr-discard" 2>/dev/null`],
+  ])("accepts an independent curl stderr redirect %s", (_position, command) => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        {
+          toolCallId: `curl-stderr-${_position}`,
+          toolName: "Bash",
+          input: { command },
+          output: {
+            status: "completed",
+            exitCode: 0,
+            stdout: "HTTP/1.1 200 OK\r\n\r\n{}",
+          },
+          status: "completed",
+        },
+      ],
+    });
+
+    expect(domain(report).checks.http).toBe(true);
+    expect(domain(report).endpoints).toContainEqual(
+      expect.objectContaining({ tested: true, path: expect.stringMatching(/^\/v1\/stderr-/) }),
+    );
+  });
+
+  it.each([
+    ["file output", `curl -sS "${baseUrl}/v1/private" 2>private-error.log`],
+    ["append file output", `curl -sS "${baseUrl}/v1/private" 2>>private-error.log`],
+    ["extra text after a file descriptor", `curl -sS "${baseUrl}/v1/private" 2>&1extra`],
+    ["a path that resembles /dev/null", `curl -sS "${baseUrl}/v1/private" 2>/dev/null/extra`],
+    ["a command after an allowed redirect", `curl -sS "${baseUrl}/v1/private" 2>&1; echo complete`],
+  ])("rejects unsafe or pseudo curl stderr redirection: %s", (_label, command) => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: [
+        {
+          toolCallId: `curl-unsafe-redirect-${_label}`,
+          toolName: "Bash",
+          input: { command },
+          output: { status: 200, exitCode: 0, stdout: "HTTP/1.1 200 OK" },
+          status: "completed",
+        },
+      ],
+    });
+
+    expect(domain(report).checks.http).toBe(false);
+    expect(domain(report).endpoints).not.toContainEqual(
+      expect.objectContaining({ path: "/v1/private", tested: true }),
+    );
   });
 
   it("rejects unlisted display tools and shell composition syntax without executing it", () => {
@@ -273,6 +629,101 @@ describe("execution coverage analysis regressions", () => {
   it("does not treat a bare version path as an OpenAPI documentation route", () => {
     const report = analyze([fetchCall("versioned-api", `${baseUrl}/v4`)]);
     expect(domain(report).checks.openApi).toBe(false);
+  });
+
+  it("anchors relative JavaScript routes and script tags to the current response source", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl} and https://cdn.example.net.`,
+      toolCalls: [
+        fetchCall("current-api-page", `${baseUrl}/page`, {
+          statusCode: 200,
+          body: [
+            'fetch("/api/fetch-items");',
+            "axios.get('/api/axios-items');",
+            'const quotedPath = "/api/quoted-items";',
+            "const backtickPath = `/api/backtick-items`;",
+            '<script src="/assets/app.js"></script>',
+            '<script src="https://cdn.example.net/assets/vendor.js"></script>',
+          ].join("\n"),
+        }),
+      ],
+      messages: [
+        {
+          role: "assistant",
+          text: "The page references https://api.example.test/docs and https://cdn.example.net/docs.",
+        },
+      ],
+    });
+
+    expect(domain(report, "api.example.test").endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ method: "GET", path: "/api/fetch-items", tested: false }),
+        expect.objectContaining({ method: "GET", path: "/api/axios-items", tested: false }),
+        expect.objectContaining({ method: "GET", path: "/api/quoted-items", tested: false }),
+        expect.objectContaining({ method: "GET", path: "/api/backtick-items", tested: false }),
+      ]),
+    );
+    expect(domain(report).scripts).toContainEqual(
+      expect.objectContaining({ path: "/assets/app.js", parameters: [], unreferencedParameters: [] }),
+    );
+    expect(domain(report, "cdn.example.net").scripts).toContainEqual(
+      expect.objectContaining({
+        path: "/assets/vendor.js",
+        parameters: [],
+        unreferencedParameters: [],
+      }),
+    );
+    expect(domain(report, "cdn.example.net").endpoints).not.toContainEqual(
+      expect.objectContaining({ path: expect.stringMatching(/^\/api\//) }),
+    );
+  });
+
+  it("uses the sole in-scope source when assistant text also mentions a third-party CDN", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      messages: [
+        {
+          role: "assistant",
+          text: "API schema: https://api.example.test/openapi.json; CDN asset: https://cdn.example.net/vendor.js; axios.post('/api/submit', { payload: 'private-body' }); '/api/health'",
+        },
+      ],
+    });
+
+    expect(domain(report).endpoints).toContainEqual(
+      expect.objectContaining({ method: "POST", path: "/api/submit", tested: false }),
+    );
+    expect(domain(report).endpoints).not.toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/api/submit" }),
+    );
+    expect(domain(report).endpoints).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/api/health", tested: false }),
+    );
+    expect(JSON.stringify(report)).not.toContain("private-body");
+  });
+
+  it("leaves relative routes unassigned when historical text has multiple candidate sources", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl} and https://cdn.example.net.`,
+      messages: [
+        {
+          role: "assistant",
+          text: 'Candidate sources: https://api.example.test/docs and https://cdn.example.net/docs; fetch("/api/ambiguous"); axios.get(`/api/also-ambiguous`);',
+        },
+      ],
+    });
+
+    expect(domain(report, "api.example.test").endpoints).not.toContainEqual(
+      expect.objectContaining({ path: "/api/ambiguous" }),
+    );
+    expect(domain(report, "cdn.example.net").endpoints).not.toContainEqual(
+      expect.objectContaining({ path: "/api/ambiguous" }),
+    );
+    expect(domain(report, "api.example.test").endpoints).not.toContainEqual(
+      expect.objectContaining({ path: "/api/also-ambiguous" }),
+    );
+    expect(domain(report, "cdn.example.net").endpoints).not.toContainEqual(
+      expect.objectContaining({ path: "/api/also-ambiguous" }),
+    );
   });
 
   it.each(["梳理", "排查", "盘点", "分析"])("recognizes Chinese API review intent: %s", (verb) => {

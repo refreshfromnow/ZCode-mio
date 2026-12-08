@@ -14,7 +14,7 @@ import type {
   TurnId,
 } from "../deps.js";
 import type { ActiveTurnSteeringState } from "../types.js";
-import type { ModelToolContract, SubagentRunOptions } from "@zcode/contracts";
+import type { MessageVisibility, ModelToolContract, SubagentRunOptions } from "@zcode/contracts";
 import type { DrainedPendingInputDiagnostics, ModelExecutionContext } from "../types.js";
 import type { TurnMachineImpl } from "../deps.js";
 import type { RuntimeAttachmentEntry, RuntimeMessageEntry } from "../../agent/message-history.js";
@@ -103,6 +103,7 @@ export interface RegularTurnLoopState {
   drainedSteerForNextRequest?: DrainedPendingInputDiagnostics;
   events: SessionEvent[];
   input: string;
+  inputVisibility?: MessageVisibility;
   inputId?: string;
   modelResponse: string;
   /** 本轮固定使用的可调用模型；配置变化只影响以后创建的 Loop。 */
@@ -140,6 +141,8 @@ export interface RegularTurnLoopState {
   coverageContinuationCount?: number;
   /** 上次已注入的缺项正文，供本轮比较和纯文本回复使用。 */
   coverageReviewSummary?: string;
+  /** 当前模型请求是否在复核已有记录。真实用户插入指令时退出复核。 */
+  coverageReviewTextOnly?: boolean;
   /** 最终成功 product turn 的 raw transcript 起点；只有确认不再 continue 时才赋值。 */
   stableProductStartMessageId?: MessageId;
   /** 最终成功 assistant boundary；与 stableProductStartMessageId 成对出现。 */

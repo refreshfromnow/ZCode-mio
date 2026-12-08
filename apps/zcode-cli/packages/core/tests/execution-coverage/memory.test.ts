@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createMessageId,
   createPartId,
@@ -54,6 +54,110 @@ async function persistWrite(
 }
 
 describe("execution coverage memory from persisted native writes", () => {
+  it("reads a URL-less goal through the trace for continuations and preserves direct request scope", async () => {
+    const sessionId = createSessionId("coverage-trace-goal-objective");
+    const store = createRecordingMessageStore();
+    const goalReads: string[] = [];
+    Object.assign(store, {
+      async readTarget(input: { sessionID: string }) {
+        goalReads.push(input.sessionID);
+        return {
+          sessionID: input.sessionID,
+          targetID: "coverage-trace-goal",
+          objective: "/goal Review this service's API coverage.",
+          summaryTitle: null,
+          status: "active",
+          tokenBudget: null,
+          tokensUsed: 0,
+          timeUsedSeconds: 0,
+          time: { created: 1, updated: 1 },
+        };
+      },
+    });
+
+    const messageId = createMessageId("coverage-trace-goal-history");
+    await store.saveMessage({
+      id: messageId,
+      sessionID: sessionId,
+      role: "assistant",
+      time: { created: 1 },
+    });
+    await store.savePart({
+      id: createPartId(),
+      messageID: messageId,
+      sessionID: sessionId,
+      type: "tool",
+      callID: "coverage-trace-goal-fetch",
+      tool: "WebFetch",
+      state: {
+        status: "completed",
+        input: { url: "https://api.example.test/v1/items" },
+        output: { statusCode: 200 },
+      },
+    });
+
+    const runtime = createTestAgentRuntime(
+      sessionId,
+      {
+        compact: { enabled: false },
+        mode: "yolo",
+        modelSelection: { providerId: "test", modelId: "model" },
+        modelStreaming: "off",
+        titleGeneration: { enabled: false },
+      },
+      {
+        eventStore: createTestSessionEventStore(),
+        modelFactory: createTestModelFactory({}),
+        sessionStore: store as never,
+      },
+    );
+    Object.assign(runtime, {
+      memoryIndexContent:
+        "Reference only: https://docs.example.test/v1/remembered and https://memory-only.example.net/v1/remembered",
+    });
+    const traceContext = createRootTraceContext({ sessionId });
+    const readGoalFromTrace = vi.spyOn(runtime, "readSessionTargetForContext");
+
+    const continuationReport = await readExecutionCoverage(
+      runtime as never,
+      "The runtime is continuing the active task.",
+      traceContext,
+    );
+
+    expect(goalReads).toEqual([sessionId]);
+    expect(readGoalFromTrace).toHaveBeenCalledTimes(1);
+    expect(readGoalFromTrace).toHaveBeenCalledWith(traceContext);
+    expect(
+      continuationReport?.businessLines.flatMap(({ domains }) =>
+        domains.map(({ hostname }) => hostname),
+      ),
+    ).toEqual(["api.example.test", "docs.example.test"]);
+    expect(continuationReport?.businessLines[0]?.domains[0]?.endpoints).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/v1/items", tested: true }),
+    );
+    expect(continuationReport?.businessLines[0]?.domains[1]?.endpoints).toContainEqual({
+      method: "GET",
+      path: "/v1/remembered",
+      parameters: [],
+      tested: false,
+    });
+    expect(JSON.stringify(continuationReport)).not.toContain("memory-only.example.net");
+
+    const directReport = await readExecutionCoverage(
+      runtime as never,
+      "Review API coverage for https://direct.example.org.",
+      traceContext,
+    );
+
+    expect(
+      directReport?.businessLines.flatMap(({ domains }) =>
+        domains.map(({ hostname }) => hostname),
+      ),
+    ).toEqual(["direct.example.org"]);
+    expect(goalReads).toEqual([sessionId]);
+    expect(readGoalFromTrace).toHaveBeenCalledTimes(1);
+  });
+
   it("uses the latest absolute and cwd-relative writes within memoryRoot only", async () => {
     const sessionId = createSessionId("coverage-memory-write-history");
     const store = createRecordingMessageStore();

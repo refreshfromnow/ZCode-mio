@@ -1005,6 +1005,7 @@ interface ToolCallRow extends RowBase {
   status: "inputStreaming" | "pendingApproval" | "running" | "success" | "error" | "cancelled";
   inputText: string; // 流式：path="inputText"（仅 continuous 档）
   input?: unknown; // 结构化 input，进入 running 时出现
+  display?: ToolCallDisplay;
   output?: ToolOutput; // 终态出现（success/error 均可有）
   error?: { code: string; message: string }; // status=error 时必带
   progress?: ToolProgress; // 仅 replayable 档运行中出现，终态清除
@@ -1029,6 +1030,8 @@ interface ToolProgress {
   updatedAt: Timestamp;
 }
 ```
+
+读取 Bash 历史输出时，优先采用 `ToolOutput.display` 中的 `bash_output`。同一格式也可出现在旧会话的 `ToolCallRow.display` 中。两处均使用相同的字段校验和长度限制。可选的 `ToolOutput.bashExecution` 携带原生进程的状态、退出码、中断、超时、取消、后台任务 ID 和输出截断标记。实时工具结果和从工具记录恢复的结果共用该字段。旧记录缺少退出码时，行的 `success` 状态只能说明工具已返回。
 
 **display 在信封层不设门。** 四个嵌入点——`ToolCallRow.display`、`ToolOutput.display`、
 `pendingInteractions[].payload.display`（确认预览）、`turnHeader/userInput.workflowLaunch.display`

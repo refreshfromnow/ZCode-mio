@@ -265,9 +265,8 @@ export async function runRegularTurnLoop(
       iteration: state.toolCallCount === 0 ? 0 : Math.ceil(state.toolCallCount / 10),
     });
 
-    state.turnRequestState.toolSearchDelivery = state.coverageReviewSummary
-      ? undefined
-      : prepared.delivery;
+    const textOnly = state.coverageReviewTextOnly === true;
+    state.turnRequestState.toolSearchDelivery = textOnly ? undefined : prepared.delivery;
     const stepOptions = {
       drainedSteerForNextRequest,
       latestRealUserMessageIndex: providerProjection.diagnostics.latestRealUserMessageIndex,
@@ -275,11 +274,11 @@ export async function runRegularTurnLoop(
       sourceEntries: providerProjection.sourceEntries,
       originEntries: providerProjection.originEntries,
       requestEntries,
-      tools: state.coverageReviewSummary ? [] : prepared.request.tools,
-      toolSearch: state.coverageReviewSummary ? undefined : prepared.toolSearch,
+      tools: textOnly ? [] : prepared.request.tools,
+      toolSearch: textOnly ? undefined : prepared.toolSearch,
     };
     const originalModel = state.model;
-    const reviewModel = state.coverageReviewSummary
+    const reviewModel = textOnly
       ? textOnlyCoverageModel(originalModel, state.coverageReviewSummary)
       : undefined;
     if (reviewModel) state.model = reviewModel;

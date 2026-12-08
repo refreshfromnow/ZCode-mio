@@ -867,6 +867,7 @@ export async function executeTurnCommand(
           currentUserMessageId: userMessageId,
           events,
           input,
+          inputVisibility: options?.inputVisibility,
           ...(options?.inputId ? { inputId: options.inputId } : {}),
           modelResponse: "",
           model: loopModel,

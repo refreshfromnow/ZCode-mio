@@ -1276,12 +1276,6 @@ export function useAppPanels(options: {
     commitOpenedSidePaneState(activateNewTabSidePane);
   }, [commitOpenedSidePaneState, revealSidePaneForCurrentOwner]);
 
-  const handleOpenExecutionMindmap = useCallback(() => {
-    if (!activeTaskId) return;
-    revealSidePaneForCurrentOwner();
-    commitOpenedSidePaneState((current) => openExecutionMindmapSidePane(current, activeTaskId));
-  }, [activeTaskId, commitOpenedSidePaneState, revealSidePaneForCurrentOwner]);
-
   const handleOpenPluginMarket = useCallback(() => {
     revealSidePaneForCurrentOwner();
     commitOpenedSidePaneState(activatePluginMarketSidePane);
@@ -2039,6 +2033,27 @@ export function useAppPanels(options: {
     },
     [closeSelectedSidePaneTabs, visibleSidePaneTabs],
   );
+
+  const handleOpenExecutionMindmap = useCallback(() => {
+    if (!activeTaskId) return;
+    const pane = latestSidePaneMemoryRef.current;
+    const active = getActiveSidePaneTab(pane.sidePaneState);
+    if (
+      !pane.isSidePaneCollapsed &&
+      active?.type === "execution-mindmap" &&
+      active.sessionId === activeTaskId
+    ) {
+      handleCloseSidePaneTab(active.id);
+      return;
+    }
+    revealSidePaneForCurrentOwner();
+    commitOpenedSidePaneState((current) => openExecutionMindmapSidePane(current, activeTaskId));
+  }, [
+    activeTaskId,
+    commitOpenedSidePaneState,
+    handleCloseSidePaneTab,
+    revealSidePaneForCurrentOwner,
+  ]);
 
   const handleCloseOtherSidePaneTabs = useCallback(
     (tabId: string) => {

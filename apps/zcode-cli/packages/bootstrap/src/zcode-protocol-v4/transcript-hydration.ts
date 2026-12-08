@@ -919,6 +919,12 @@ function synthesizeToolPart(
         result: {
           success: true,
           content: part.state.output,
+          ...(persistedMetadata?.bashExecution
+            ? { bashExecution: persistedMetadata.bashExecution }
+            : {}),
+          ...(persistedMetadata?.serialization
+            ? { truncated: persistedMetadata.serialization.truncated }
+            : {}),
           ...(persistedMetadata?.display ? { display: persistedMetadata.display } : {}),
         },
       },

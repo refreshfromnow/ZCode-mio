@@ -7,7 +7,6 @@ import {
   type PermissionUpdate,
   type ToolResultDisplayPayload,
   type ToolSideEffectScope,
-  type ToolExecutionTelemetry,
   type SkillTelemetryMetadata,
   type TraceContext,
   type TurnId,
@@ -54,9 +53,7 @@ export async function emitToolCallResult(
   traceContext: TraceContext,
   turnId: TurnId | undefined,
   serialization: ToolResultSerialization,
-  durationMs: number,
-  display: ToolResultDisplayPayload | undefined,
-  perf: ToolExecutionTelemetry | undefined,
+  result: Pick<ToolExecutionResult, "durationMs" | "display" | "performance" | "bashExecution">,
   skillMetadata: SkillTelemetryMetadata | undefined,
   pluginId?: string,
 ): Promise<void> {
@@ -75,15 +72,16 @@ export async function emitToolCallResult(
       result: {
         success: true,
         content: serialization.content,
-        display,
-        perf,
+        display: result.display,
+        perf: result.performance,
+        ...(result.bashExecution ? { bashExecution: result.bashExecution } : {}),
         truncated: serialization.truncated,
         originalBytes: serialization.originalBytes,
         returnedBytes: serialization.returnedBytes,
         budgetStrategy: serialization.budgetStrategy,
         artifactPath: serialization.artifactPath,
       },
-      duration: durationMs,
+      duration: result.durationMs,
     },
   });
 }

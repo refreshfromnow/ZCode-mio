@@ -229,6 +229,8 @@ export interface WorkbenchShellBinding {
   onOpenBackgroundBash?: (request: OpenBackgroundBashSideTabRequest) => void;
   onOpenSubagentSession?: (request: OpenScopedSubagentSideTabRequest) => void;
   onOpenSubagentDirectory?: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
+  onOpenExecutionMindmap?: () => void;
+  executionMindmapOpen?: boolean;
   onSyncSubagentSessionTabs?: (request: SyncSubagentSessionTabsRequest) => void;
   onOpenSelectionSideChat?: (request: OpenSelectionSideChatRequest) => void;
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
@@ -375,6 +377,8 @@ export function WorkbenchLeafPane({
     (isShellWorkspace && shell.readOnly),
   );
   const shouldUseShellStatusPanel = isShellWorkspace;
+  const isActiveShellSession =
+    isShellWorkspace && sessionId === (shell.activeSessionId ?? shell.sessionId);
   const paneSearchResultHighlightRequest =
     sessionId === shell.searchResultHighlightRequest?.taskId
       ? shell.searchResultHighlightRequest
@@ -455,6 +459,8 @@ export function WorkbenchLeafPane({
           onOpenSubagentSession={shell.onOpenSubagentSession}
           onOpenBackgroundBash={shell.onOpenBackgroundBash}
           onOpenSubagentDirectory={shell.onOpenSubagentDirectory}
+          onOpenExecutionMindmap={isActiveShellSession ? shell.onOpenExecutionMindmap : undefined}
+          executionMindmapOpen={isActiveShellSession && shell.executionMindmapOpen}
           onSyncSubagentSessionTabs={shell.onSyncSubagentSessionTabs}
           onOpenSelectionSideChat={shell.onOpenSelectionSideChat}
           onOpenPlanDetail={shell.onOpenPlanDetail}

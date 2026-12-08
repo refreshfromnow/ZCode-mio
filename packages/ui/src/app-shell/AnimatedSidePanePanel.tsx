@@ -123,7 +123,6 @@ import {
   FileDiffIcon,
   FolderOpenIcon,
   EarthIcon,
-  NetworkIcon,
   GlobeIcon,
   MessageSquareTextIcon,
   PlusIcon,
@@ -348,7 +347,6 @@ export function AnimatedSidePanePanel({
   onOpenBrowserPermissionSettings,
   onOpenWhiteboard: _onOpenWhiteboard,
   onOpenDeveloperTools,
-  onOpenExecutionMindmap,
   onOpenFileManager,
   onNavigateFileManager,
   onCodeViewerFocusRequestApplied,
@@ -442,7 +440,6 @@ export function AnimatedSidePanePanel({
   onOpenBrowserPermissionSettings?: (origin: string) => void;
   onOpenWhiteboard: () => void;
   onOpenDeveloperTools: () => void;
-  onOpenExecutionMindmap: () => void;
   onOpenFileManager: (target?: FileManagerTarget) => void;
   onNavigateFileManager: (tabId: string, source: CodeViewerSource) => void;
   onCodeViewerFocusRequestApplied: (tabId: string, requestId: string) => void;
@@ -804,16 +801,8 @@ export function AnimatedSidePanePanel({
       icon: BugIcon,
       onOpen: onOpenDeveloperTools,
     },
-    "execution-mindmap": {
-      id: "execution-mindmap",
-      label: intl.formatMessage({ id: "executionMindmap.title" }),
-      description: intl.formatMessage({ id: "executionMindmap.description" }),
-      icon: NetworkIcon,
-      onOpen: onOpenExecutionMindmap,
-    },
   };
   const openTabLauncherItems: OpenTabLauncherItem[] = resolveOpenTabLauncherItemIds({
-    canOpenExecutionMindmap: Boolean(activeTaskId),
     canOpenSelectionSideConversation,
     canOpenSites,
     developerToolsEnabled,

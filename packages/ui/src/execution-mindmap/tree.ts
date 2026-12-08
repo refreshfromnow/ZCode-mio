@@ -162,15 +162,20 @@ export function buildMindmap({ report, targets }: MindmapProjection, intl: IntlI
       section(
         "targets",
         stats.targets,
-        targets.map((url) => {
-          const domain = byHost.get(new URL(url).hostname);
+        targets.map((target) => {
+          const id = nodeId("targets", target);
+          // 会话推导的根域名代表一组主机，未记录的协议和根站检查状态应保留为空。
+          if (!target.includes("://")) {
+            return { id, kind: "business", label: target, subtitle: message(intl, "business") };
+          }
+          const domain = byHost.get(new URL(target).hostname);
           const missing = checks
             .filter((key) => !domain?.checks[key])
             .map((key) => message(intl, key));
           return {
-            id: nodeId("targets", url),
+            id,
             kind: "domain",
-            label: url,
+            label: target,
             domain,
             subtitle: missing.length
               ? message(intl, "missingChecks", { checks: missing.join(" · ") })

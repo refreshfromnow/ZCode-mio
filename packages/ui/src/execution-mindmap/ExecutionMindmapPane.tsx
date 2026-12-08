@@ -28,11 +28,12 @@ function SessionMindmap(params: ExecutionMindmapParams) {
     [report, targets, intl],
   );
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  const [expanded, setExpanded] = useState(() => new Set(["targets", "domains", "gaps"]));
   const [selectedId, setSelectedId] = useState<string>();
+  const hasData = targets.length > 0 || report.openIntents.length > 0 || report.facts.length > 0;
   const filtered = useMemo(
-    () => (targets.length ? filterTree(tree, query) : undefined),
-    [query, targets, tree],
+    () => (hasData ? filterTree(tree, query) : undefined),
+    [query, hasData, tree],
   );
   const searching = Boolean(query.trim());
   const layout = useMemo(
@@ -100,8 +101,8 @@ function SessionMindmap(params: ExecutionMindmapParams) {
           />
           {!filtered && (
             <div className="pointer-events-none absolute inset-0 grid place-content-center justify-items-center gap-2 px-5 text-center text-ui-base text-foreground-subtle">
-              {targets.length ? <SearchX className="size-6" /> : <Network className="size-6" />}
-              <p>{message(intl, targets.length ? "noMatch" : empty)}</p>
+              {hasData ? <SearchX className="size-6" /> : <Network className="size-6" />}
+              <p>{message(intl, hasData ? "noMatch" : empty)}</p>
             </div>
           )}
         </div>

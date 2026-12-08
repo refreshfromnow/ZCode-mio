@@ -1148,6 +1148,8 @@ execution port 固定尾读 8 KiB；不调用 TaskOutput，不改变模型工具
 
 2026-09-08 Desktop：Bash 终态通过严格 `bash_output` display 传递有界头部、截断标志与保留文件路径；界面显示部分输出提示和文件入口，运行态隐藏行数/字节数。Provider 内容和 TUI 不变，验收见 `docs/bash-background-parity.md`。
 
+原生 Bash 执行器从进程结果提取 `bashExecution`，随工具结果事件和同一会话的工具结果元数据保存。V4 的实时投影和历史恢复都将它传入 `row.output.bashExecution`，供执行覆盖分析读取退出码、执行状态和截断标记。执行思维导图优先读取 `row.output.display` 中的 `bash_output`，也接受位于 `row.display` 的同格式输出。模型继续使用原有的结果正文。
+
 ## Bash 完整文件与实时预览（2026-09-07）
 
 当前执行合同见根目录 `docs/bash-background-parity.md`：普通 Bash 大输出保留完整文件，返回

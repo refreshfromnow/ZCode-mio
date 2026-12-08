@@ -9,6 +9,7 @@ export interface CoverageToolCall {
 export interface ExecutionCoverageInput {
   /** The user request or goal whose scope is being reviewed. */
   request: string;
+  goalObjective?: string;
   messages?: readonly { role: "user" | "assistant"; text: string }[];
   toolCalls?: readonly CoverageToolCall[];
   todos?: readonly { content: string; status: string }[];
@@ -31,6 +32,7 @@ export interface DomainCoverage {
 }
 
 export interface ExecutionCoverage {
+  targetHostnames?: string[];
   businessLines: { rootDomain: string; domains: DomainCoverage[] }[];
   openIntents: string[];
   facts: string[];

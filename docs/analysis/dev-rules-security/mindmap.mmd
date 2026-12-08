@@ -1,0 +1,122 @@
+%% ZCode 开发规则 × 安全功能 思维导图（Mermaid）
+%% 用支持 Mermaid 的工具查看（如 VS Code Mermaid 插件、https://mermaid.live）
+mindmap
+  root((ZCode 开发规则<br/>×<br/>安全功能))
+    核心原则
+      先spec后实现
+        docs/specs·docs/*.md
+        安全spec先写信任边界
+      以源码与架构策略为准
+        architecture-policy.yaml
+      调查先行·如实归因
+      保留无关本地改动
+    实现与验证
+      架构治理先行
+        module-dependency
+        deep-import·ui-implementation-import
+        forbidCycles·domain-io
+        unmanaged-new-file
+      单一所有者·幂等边界
+        禁止超时掩盖同步
+      测试规格
+        工程Vitest清单
+        E2E/浏览器验收
+        安全定向测试例外
+      typecheck+lint如实
+      React Hooks lint
+      异步IO·跨包公开入口
+      禁止越界依赖
+    UI与平台边界
+      hooks访问服务
+        useServices·ServiceProvider
+      IPlatformService
+        preload白名单收敛
+        contextIsolation+noNodeIntegration
+        IPC边界safeParse校验
+        能力位声明式关闭
+        凭据不进IPC
+      DI处理多平台
+      Zustand广播防回环
+        BROADCAST_FIELDS仅UI偏好
+        敏感事实不进广播
+    进程协议远程控制
+      stdio协议严格校验
+        zod全量.strict()
+        display载荷限长
+        遥测字符集regex
+        凭据命令隔离
+      Main职责边界
+        只存路由元数据
+        Main↔Host回包safeParse
+      window-scoped Host
+        连接注册表窗口隔离
+      双链路语义
+        desktop-continuous
+        web-remote-replayable
+        远程不冒充本地通道
+      relay/Main不存业务状态
+        一次性token仅WS query
+        心跳watchdog
+        passHash必存credentialService
+      CommandInbox串行admission
+        epoch+revision CAS
+        requestIdentity去重
+      owner/lease防护
+        STALE_TASK_OWNER_COMMAND
+        workspaceKey可见性过滤
+        防伪造owner结果
+    Workspace Identity
+      身份与路径分离
+        getWorkspaceKey
+        buildRemoteWorkspaceIdentity
+      身份隔离安全
+        CR-01远程键不落本地
+        serverId归一化
+        remoteSessionId⇒identity配对
+      身份key应用
+        去重/绑定/缓存/队列/持久化
+    日志
+      分层logger
+        renderer生产no-op
+        serviceLogger门控debug
+      日志脱敏
+        exportLogs敏感族+白名单
+        REDACTED_PLACEHOLDER
+        armsEventRedaction
+      不写凭据/用户数据/内网地址
+    专项安全机制
+      凭据加密
+        AES-256-GCM
+        ✅OS keyring/0600文件
+        ⚠️legacy fallback残留
+      主窗口导航守卫
+        guardWindowNavigation
+        非应用入口preventDefault
+      openExternal校验
+        ✅http/https/file白名单
+      Web server鉴权
+        ⚠️token可配非默认必填
+      Deep Link信任边界
+        URL放--之后
+        项目配置白名单
+      Hook Trust
+        identity+digest命中
+        默认不信任
+      权限模式审批
+        plan>build>edit>guarded>yolo
+        危险命令审批优先
+      OAuth/JWT
+        401自动刷新/登出
+      CUA权限Broker
+      MCP OAuth
+    扩展路线图
+      ✅已修复
+        Docker弱凭据已删
+        凭据OS keyring
+        openExternal白名单
+        二维码短期token
+      ⚠️待办
+        P0依赖漏洞
+        Web server默认绑127.0.0.1
+        调试server CORS
+        secret scanning

@@ -1,4 +1,5 @@
 import { toolSearchNameForMode } from "@zcode/contracts";
+import { bashExecutionSchema } from "@zcode/shared";
 import { resolveDeferredToolCall } from "../deferred-call.js";
 import {
   type AgentTelemetryErrorCategory,
@@ -725,6 +726,8 @@ async function executeToolCallImpl(
         mcp: entry.metadata.mcpPresentation,
         officialCua: entry.modelContentProtection === OFFICIAL_CUA_FRAME_MODEL_CONTENT_PROTECTION,
       });
+      const bashExecution =
+        canonicalToolCall.name === "Bash" ? bashExecutionSchema.safeParse(output).data : undefined;
       const perf = mergeToolExecutionTelemetry(readToolExecutionTelemetry(output), {
         permissionWaitMs,
         // totalMs 是用户感知的工具生命周期：registry lookup、校验、Hook、权限等待、
@@ -756,6 +759,7 @@ async function executeToolCallImpl(
           success: true,
           output,
           display,
+          ...(bashExecution ? { bashExecution } : {}),
           modelContent: finalModelContent,
           ...(hookAdditionalContexts.length > 0 ? { hookAdditionalContexts } : {}),
           ...(readFileStateMetadata ? { readFileStateMetadata } : {}),
@@ -775,9 +779,7 @@ async function executeToolCallImpl(
         traceContext,
         turnId,
         serialization,
-        durationMs,
-        display,
-        perf,
+        result,
         skillTelemetryMetadata,
         pluginId,
       );

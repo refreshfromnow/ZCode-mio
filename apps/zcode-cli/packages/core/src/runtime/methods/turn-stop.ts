@@ -20,6 +20,7 @@ import {
 import {
   coverageGapText,
   coverageReminder,
+  isActiveCoverageGoal,
   latestCoverageUserText,
   MAX_COVERAGE_CONTINUATIONS,
   readExecutionCoverage,
@@ -218,11 +219,14 @@ export async function finishModelStepWithoutToolCalls(
     // 正常 text-only 是可续跑边界：assistant 已持久化，guide 以 user role 进入历史，
     // 保持同一 active turn 继续下一次 provider request，不改投 future queue。
     state.normalInputPreparationPending = "text_guide";
-    if (state.drainedSteerForNextRequest?.userSteered) state.coverageReviewSummary = undefined;
+    if (state.drainedSteerForNextRequest?.userSteered) {
+      state.coverageReviewSummary = undefined;
+      state.coverageReviewTextOnly = undefined;
+    }
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
   }
-  const stopHookResult = state.coverageReviewSummary
+  const stopHookResult = state.coverageReviewTextOnly === true
     ? undefined
     : await this.runStopHooks(
         state.modelResponse,
@@ -252,16 +256,21 @@ export async function finishModelStepWithoutToolCalls(
   }
   const count = state.coverageContinuationCount ?? 0;
   if (count < MAX_COVERAGE_CONTINUATIONS) {
+    // 续跑提示可引用验证器列出的地址，只有真实用户输入可以直接指定复核范围。
+    const initialRequest = state.inputVisibility === "model-only" ? "" : state.input;
     const request =
       state.currentUserMessageId === state.userMessageId
-        ? state.input
+        ? initialRequest
         : (latestCoverageUserText(state.turnRequestState.entries) ?? "");
-    const report = await readExecutionCoverage(this, request, state.turnTraceContext);
+    // 分析与提醒使用同一次目标读取，避免会话目标在两次读取之间被更新。
+    const goal = (await this.readSessionTargetForContext?.(state.turnTraceContext)) ?? null;
+    const report = await readExecutionCoverage(this, request, state.turnTraceContext, goal);
     const summary = report?.hasGaps ? coverageGapText(report) : undefined;
     // 相同正文已在上一步复核，沿用正常回合结束处理。
     if (summary !== undefined && summary !== state.coverageReviewSummary) {
       const nextCount = count + 1;
-      const body = coverageReminder(summary, MAX_COVERAGE_CONTINUATIONS - nextCount);
+      const activeCoverageGoal = isActiveCoverageGoal(goal);
+      const body = coverageReminder(summary, MAX_COVERAGE_CONTINUATIONS - nextCount, { goal });
       await persistAnnouncements(
         this,
         state.turnRequestState,
@@ -270,6 +279,7 @@ export async function finishModelStepWithoutToolCalls(
       );
       state.coverageContinuationCount = nextCount;
       state.coverageReviewSummary = summary;
+      state.coverageReviewTextOnly = !activeCoverageGoal;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
       return "continue";
     }

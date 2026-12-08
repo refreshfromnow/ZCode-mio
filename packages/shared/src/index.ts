@@ -1,4 +1,5 @@
 export { cloudContentPayloadSchema, contentBundleSchema } from "./cloudContent.js";
+export { bashExecutionSchema, type BashExecution } from "./bash-output-display.js";
 export * from "./networkCapture.js";
 export type {
   CloudContentPayload,

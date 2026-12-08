@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ZCode 开发规则 × 安全功能 · 思维导图</title>
+<style>
+  :root{
+    --bg:#0f1420; --panel:#161d2e; --line:#2a3550; --text:#e6ecf7; --muted:#8b98b4;
+    --rule:#4f8cff; --feature:#22c1a3; --security:#f5a524; --risk:#ef5466; --extend:#a678ff;
+    --rule-bg:rgba(79,140,255,.14); --feature-bg:rgba(34,193,163,.14);
+    --security-bg:rgba(245,165,36,.16); --risk-bg:rgba(239,84,102,.18); --extend-bg:rgba(166,120,255,.16);
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{
+    background:radial-gradient(1200px 700px at 70% -10%, #1b2742 0%, var(--bg) 55%);
+    color:var(--text); font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;
+    overflow:hidden;
+  }
+  #app{display:flex; height:100vh;}
+  /* ── 侧栏 ── */
+  #sidebar{
+    width:338px; min-width:338px; background:var(--panel); border-right:1px solid var(--line);
+    display:flex; flex-direction:column; overflow:hidden;
+  }
+  #sidebar header{padding:16px 18px 10px; border-bottom:1px solid var(--line);}
+  #sidebar h1{font-size:16px; margin:0 0 4px; letter-spacing:.3px;}
+  #sidebar .sub{font-size:12px; color:var(--muted); line-height:1.5;}
+  #search{margin:10px 14px; padding:8px 11px; width:calc(100% - 28px);
+    background:#0e1424; border:1px solid var(--line); border-radius:8px; color:var(--text);
+    font-size:13px; outline:none;}
+  #search:focus{border-color:var(--rule);}
+  #legend{display:flex; flex-wrap:wrap; gap:8px 12px; padding:2px 16px 12px; font-size:11px; color:var(--muted);}
+  .lg{display:flex; align-items:center; gap:5px; cursor:pointer; user-select:none;}
+  .lg i{width:11px;height:11px;border-radius:3px;display:inline-block;}
+  #outline{flex:1; overflow-y:auto; padding:6px 8px 20px;}
+  .ol-item{padding:6px 10px; border-radius:7px; cursor:pointer; font-size:13px; line-height:1.4;
+    color:var(--text); border-left:2px solid transparent;}
+  .ol-item:hover{background:#1c2640;}
+  .ol-item.active{background:#21304f; border-left-color:var(--rule);}
+  .ol-item .tag{font-size:10px; padding:1px 6px; border-radius:8px; margin-left:6px; vertical-align:1px;}
+  /* ── 画布 ── */
+  #stage{flex:1; position:relative; overflow:hidden;}
+  #toolbar{position:absolute; top:14px; right:16px; z-index:5; display:flex; gap:8px;}
+  #toolbar button{background:var(--panel); border:1px solid var(--line); color:var(--text);
+    width:36px;height:36px; border-radius:8px; cursor:pointer; font-size:17px;}
+  #toolbar button:hover{border-color:var(--rule);}
+  #toolbar .lbl{width:auto; padding:0 12px; font-size:12px;}
+  svg{display:block; width:100%; height:100%; cursor:grab;}
+  svg:active{cursor:grabbing;}
+  .link{fill:none; stroke:var(--line); stroke-width:1.6;}
+  .node{cursor:pointer;}
+  .node rect{stroke-width:1.4; transition:filter .12s;}
+  .node:hover rect{filter:brightness(1.35);}
+  .node text{font-family:inherit; fill:var(--text);}
+  .node .t{font-size:13px; font-weight:600;}
+  .node .s{font-size:10px; fill:var(--muted);}
+  .node .car{font-size:12px; font-weight:700;}
+  .k-rule rect{fill:var(--rule-bg); stroke:var(--rule);}
+  .k-feature rect{fill:var(--feature-bg); stroke:var(--feature);}
+  .k-security rect{fill:var(--security-bg); stroke:var(--security);}
+  .k-risk rect{fill:var(--risk-bg); stroke:var(--risk);}
+  .k-extend rect{fill:var(--extend-bg); stroke:var(--extend);}
+  .k-root rect{fill:#26345a; stroke:var(--rule); stroke-width:2;}
+  .node.dim{opacity:.16;}
+  .link.dim{opacity:.1;}
+  /* ── 详情卡 ── */
+  #detail{
+    position:absolute; z-index:6; width:380px; max-width:92vw; max-height:70vh; overflow-y:auto;
+    background:#0e1526f2; border:1px solid var(--line); border-radius:12px; padding:14px 16px;
+    box-shadow:0 10px 34px rgba(0,0,0,.5); font-size:13px; line-height:1.55; backdrop-filter:blur(4px);
+  }
+  #detail h3{margin:0 0 2px; font-size:15px;}
+  #detail .kind{font-size:10px; padding:2px 8px; border-radius:9px; display:inline-block; margin-bottom:8px;}
+  #detail .row{margin:8px 0;}
+  #detail .lbl{font-size:11px; color:var(--muted); text-transform:uppercase; letter-spacing:.5px; margin-bottom:3px;}
+  #detail code{background:#1a2542; padding:1px 6px; border-radius:5px; font-size:11.5px;
+    font-family:"Cascadia Code",Consolas,monospace; color:#9fd0ff; display:inline-block; margin:1px 0; word-break:break-all;}
+  #detail .files code{color:#8be0c3;}
+  #detail .riskbox{background:var(--risk-bg); border:1px solid var(--risk); border-radius:8px;
+    padding:8px 10px; margin-top:8px; font-size:12.5px;}
+  #detail .close{position:absolute; top:8px; right:10px; cursor:pointer; color:var(--muted); font-size:16px; background:none;border:none;}
+  #detail ul{margin:4px 0; padding-left:18px;} #detail li{margin:2px 0;}
+  #hint{position:absolute; left:16px; bottom:12px; font-size:11px; color:var(--muted); z-index:4;
+    background:#0e1526cc; padding:6px 10px; border-radius:8px; border:1px solid var(--line);}
+  @media(max-width:820px){#sidebar{display:none;}}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <header>
+      <h1>ZCode 开发规则 × 安全功能</h1>
+      <div class="sub">交互式思维导图 · 点击节点查看代码与安全切面<br/>配套详解：<code>README.md</code></div>
+    </header>
+    <input id="search" placeholder="🔍 搜索规则 / 文件 / 符号…" />
+    <div id="legend">
+      <span class="lg" data-k="rule"><i style="background:var(--rule)"></i>开发规则</span>
+      <span class="lg" data-k="feature"><i style="background:var(--feature)"></i>功能点</span>
+      <span class="lg" data-k="security"><i style="background:var(--security)"></i>安全切面</span>
+      <span class="lg" data-k="risk"><i style="background:var(--risk)"></i>已知风险</span>
+      <span class="lg" data-k="extend"><i style="background:var(--extend)"></i>可扩展点</span>
+    </div>
+    <div id="outline"></div>
+  </aside>
+  <main id="stage">
+    <div id="toolbar">
+      <button id="expandAll" title="全部展开">⊞</button>
+      <button id="collapseAll" title="折叠到二级">⊟</button>
+      <button id="zoomIn" title="放大">＋</button>
+      <button id="zoomOut" title="缩小">－</button>
+      <button id="reset" title="复位">⤾</button>
+    </div>
+    <svg id="svg"><g id="viewport"></g></svg>
+    <div id="hint">拖动平移 · 滚轮缩放 · 点击节点展开/折叠 · 悬停看摘要 · 点击看详情</div>
+    <div id="detail" hidden>
+      <button class="close" id="dclose">✕</button>
+      <div id="dbody"></div>
+    </div>
+  </main>
+</div>
+
+<script>
+/* ───────────── 数据 ─────────────
+   kind: rule|feature|security|risk|extend|root
+   files: 关键代码文件；sec: 安全切面；risk: 已知风险；ext: 可扩展点；note: 功能点说明 */
+const DATA = {
+  id:"root", title:"ZCode 开发规则 × 安全功能", kind:"root",
+  note:"AGENTS.md 每条开发规则 → 代码功能点 → 安全切面 → 可扩展点。点击右侧/下方节点逐层展开。",
+  children:[
+  { id:"core", title:"① 核心原则", kind:"rule", note:"开发的总入口约束",
+    children:[
+      { id:"core-spec", title:"先更新 spec 再实现", kind:"rule",
+        files:["docs/specs/","docs/security/*.md","docs/testing/unit-test-quality.md:39"],
+        note:"spec 承载产品规则/状态所有者/接口/验收场景",
+        sec:"安全敏感行为先写「信任边界」与「验证要点」再实现",
+        ext:"新增安全功能必须先建/更新 spec，这是强制入口",
+        children:[
+          { id:"core-spec-1", title:"功能点：spec=单一事实来源", kind:"feature", files:["docs/specs/workspace-hook-trust.md"] },
+          { id:"core-spec-2", title:"安全：先写信任边界", kind:"security", files:["docs/security/deep-link-project-trust-boundary.md"] },
+        ]},
+      { id:"core-src", title:"以源码+架构策略为准", kind:"rule", files:["architecture-policy.yaml","package.json"],
+        sec:"删功能时同步清理指令与技能引用" },
+      { id:"core-inv", title:"调查先行·如实归因", kind:"rule", sec:"安全排查区分已确认原因与待验证假设；PR 不臆测归因" },
+      { id:"core-keep", title:"保留无关本地改动", kind:"rule", sec:"避免误回滚他人安全修复" },
+    ]},
+  { id:"impl", title:"② 实现与验证", kind:"rule",
+    children:[
+      { id:"impl-arch", title:"架构治理先行", kind:"rule",
+        files:["scripts/architecture/architecture-check.mjs","architecture-policy.yaml"],
+        note:"结构层门禁，保证模块边界",
+        children:[
+          { id:"impl-arch-1", title:"module-dependency / deep-import", kind:"security",
+            files:["scripts/architecture/index.mjs"],
+            sec:"跨模块访问只经 publicEntrypoints 白名单" },
+          { id:"impl-arch-2", title:"forbidCycles / domain-io", kind:"security",
+            sec:"全图禁循环依赖；IO 限制在 adapters 层" },
+          { id:"impl-arch-3", title:"unmanaged-new-file", kind:"security",
+            sec:"2026-09-10 后新源码必须落在 managed 模块，防无治理代码逃逸" },
+          { id:"impl-arch-4", title:"扩展点：声明新模块边界", kind:"extend",
+            ext:"在 policy 声明 id/roots/requires/publicEntrypoints/layers/owner" },
+        ]},
+      { id:"impl-owner", title:"单一所有者·幂等边界", kind:"rule",
+        sec:"状态唯一所有者是防越权基础",
+        risk:"⚠️ 红线：不能用超时掩盖同步问题" },
+      { id:"impl-test", title:"测试规格（单测退役）", kind:"rule",
+        files:["scripts/engineering-test-files.json",".husky/pre-push","docs/testing/unit-test-quality.md"],
+        children:[
+          { id:"impl-test-1", title:"工程 Vitest + E2E/浏览器验收", kind:"feature",
+            files:["packages/desktop/test/e2e/","scripts/run-affected-engineering-tests.mjs"] },
+          { id:"impl-test-2", title:"安全定向测试例外", kind:"security",
+            files:["test:auto-update-source-security","test:agent-crash-diagnostic"],
+            sec:"守安全边界的定向测试可按路径触发 CI" },
+          { id:"impl-test-3", title:"扩展点：安全功能补 E2E", kind:"extend",
+            files:["packages/desktop/test/e2e/"], ext:"新增安全功能优先补 E2E/可重复运行时场景" },
+        ]},
+      { id:"impl-tc", title:"typecheck+lint 如实报告", kind:"rule", sec:"如实报告是安全改动可信度前提" },
+      { id:"impl-hooks", title:"React Hooks lint", kind:"rule",
+        files:[".oxlintrc.json","docs/testing/react-hooks-lint.md"],
+        sec:"依赖错误可致安全判断用过期闭包值" },
+      { id:"impl-io", title:"异步 IO·跨包公开入口", kind:"rule",
+        files:["packages/ui/tsconfig.json","packages/desktop/vite.config.ts"],
+        sec:"统一公开入口防绕过契约面触碰敏感实现" },
+      { id:"impl-dep", title:"禁止越界依赖", kind:"rule",
+        sec:"UI不直调Repo·Service不引用Runtime实现·禁循环依赖" },
+    ]},
+  { id:"ui", title:"③ UI 与平台边界", kind:"rule",
+    children:[
+      { id:"ui-svc", title:"hooks 访问服务 / IPlatformService", kind:"rule",
+        files:["packages/ui/src/hooks/useServices.tsx","packages/ui/src/hooks/usePlatform.tsx","packages/shared/src/platform.ts:819"],
+        note:"DI 注入点 = 权限收敛点",
+        children:[
+          { id:"ui-svc-1", title:"preload 白名单收敛", kind:"security",
+            files:["packages/desktop/src/preload/index.ts"],
+            sec:"contextBridge 集中暴露桌面 IPC，单文件便于审计" },
+          { id:"ui-svc-2", title:"渲染进程硬隔离", kind:"security",
+            files:["packages/desktop/src/main/index.ts"],
+            sec:"contextIsolation:true, nodeIntegration:false, webviewTag:false" },
+          { id:"ui-svc-3", title:"IPC 边界 safeParse 校验", kind:"security",
+            files:["packages/desktop/src/preload/index.ts:301"],
+            sec:"入参经 zod safeParse，非法数据不进主进程" },
+          { id:"ui-svc-4", title:"能力位声明式关闭", kind:"security",
+            files:["packages/web/src/platform/index.ts"],
+            sec:"Web 端能力位缺席→UI 无入口即无调用面（最小权限）" },
+          { id:"ui-svc-5", title:"凭据不进 IPC", kind:"security",
+            files:["packages/shared/src/platform.ts:428"],
+            sec:"跨进程前剔除 password/privateKeyPassphrase" },
+          { id:"ui-svc-6", title:"扩展点：新特权操作 4 步", kind:"extend",
+            ext:"①platform.ts 加方法 ②preload 加通道+zod ③main 最终鉴权 ④Web 能力位默认关" },
+        ]},
+      { id:"ui-di", title:"DI 处理多平台差异", kind:"rule",
+        files:["packages/web/src/platform/contract.ts"],
+        sec:"手机远控复用桌面 Host，不为手机另起 Agent/Host" },
+      { id:"ui-store", title:"Zustand 广播防回环", kind:"rule",
+        files:["packages/ui/src/store/index.ts:254"],
+        children:[
+          { id:"ui-store-1", title:"BROADCAST_FIELDS 仅 UI 偏好", kind:"security",
+            sec:"仅主题/语言/字号等，不含凭据/会话/任务" },
+          { id:"ui-store-2", title:"回环防护 applyingBroadcast", kind:"feature",
+            files:["packages/ui/src/store/index.ts:294"] },
+          { id:"ui-store-3", title:"扩展点：敏感字段禁入广播", kind:"extend",
+            ext:"新增跨窗口字段先确认是否敏感；敏感则走服务层" },
+        ]},
+    ]},
+  { id:"proc", title:"④ 进程·协议·远程控制（安全核心）", kind:"rule",
+    children:[
+      { id:"proc-proto", title:"stdio 协议严格校验", kind:"rule",
+        files:["packages/shared/src/zcode-protocol/index.ts"],
+        children:[
+          { id:"proc-proto-1", title:"zod 全量 .strict()", kind:"security",
+            files:["zcode-protocol/index.ts:460"],
+            sec:"未声明字段直接拒绝，不静默丢弃" },
+          { id:"proc-proto-2", title:"display 载荷限长", kind:"security",
+            files:["zcode-protocol/index.ts:200"],
+            sec:"图片 ≤200KB≤2张，防无界载荷" },
+          { id:"proc-proto-3", title:"遥测字符集 regex 收紧", kind:"security",
+            files:["zcode-protocol/index.ts:733"],
+            sec:"instanceToken /^[A-Za-z0-9_-]{8,64}$/ 隐私红线机械保障" },
+          { id:"proc-proto-4", title:"凭据命令隔离", kind:"security",
+            files:["zcode-protocol-v4/command.ts:168"],
+            sec:"Secret/Ticket 不进普通 CommandInbox" },
+        ]},
+      { id:"proc-main", title:"Main 职责边界", kind:"rule",
+        files:["packages/desktop/src/main/taskRealtimeBus.ts","packages/desktop/src/main/desktopHostProcess.ts"],
+        sec:"Main 只存路由元数据，业务状态下沉；Main↔Host 回包 safeParse" },
+      { id:"proc-host", title:"window-scoped Host + 连接注册表", kind:"rule",
+        files:["packages/desktop/src/host/windowRemoteConnectionRegistry.ts"],
+        sec:"远程连接按窗口隔离，防跨窗口串扰" },
+      { id:"proc-link", title:"desktop-continuous / web-remote-replayable", kind:"rule",
+        files:["packages/server/src/http.ts:93","zcodeAgentConnectionScope.ts:928"],
+        sec:"远程不冒充本地可信通道（TTFT emitter 仅本地挂）" },
+      { id:"proc-relay", title:"relay/Main 不存业务状态", kind:"rule",
+        files:["packages/shared/src/web-remote-relay/contract.ts","packages/desktop/src/main/web-remote-relay/"],
+        children:[
+          { id:"proc-relay-1", title:"一次性 token 仅 WS query", kind:"security",
+            files:["webRemoteControlTransport.ts:156"],
+            sec:"日志/对外错误只暴露固定原因，不记 token URL" },
+          { id:"proc-relay-2", title:"心跳 watchdog", kind:"feature",
+            files:["domain/heartbeatTiming.ts"], note:"5s/1s/15s，不补发历史心跳" },
+          { id:"proc-relay-3", title:"passHash 必存 credentialService", kind:"security",
+            files:["packages/shared/src/protocol.ts:443"] },
+          { id:"proc-relay-4", title:"二维码 passHash（已修复）", kind:"security",
+            files:["web-remote-control.ts:178"],
+            sec:"✅V2 短期 token，主动删除 hash/t，拒绝旧链接",
+            ext:"可加设备级 PIN 二次确认 / relay E2E 加密" },
+        ]},
+      { id:"proc-inbox", title:"CommandInbox 串行 admission", kind:"rule",
+        files:["apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/command-inbox.ts"],
+        children:[
+          { id:"proc-inbox-1", title:"epoch+revision CAS", kind:"security",
+            files:["command-inbox.ts:32"], sec:"先校验 logEpoch 再校验 revision" },
+          { id:"proc-inbox-2", title:"requestIdentity 去重", kind:"security",
+            files:["command-inbox.ts:92"], sec:"排除轮换凭据，requestAuth 不参与身份" },
+          { id:"proc-inbox-3", title:"AsyncGateRegistry 串行", kind:"feature",
+            files:["command-inbox.ts:142"], note:"per-session FIFO，settle 才释放" },
+        ]},
+      { id:"proc-lease", title:"owner/lease 防护", kind:"rule",
+        files:["packages/desktop/src/main/taskRealtimeBus.ts"],
+        children:[
+          { id:"proc-lease-1", title:"STALE_TASK_OWNER_COMMAND", kind:"security",
+            files:["taskRealtimeBus.ts:864"], sec:"lease.runId≠command.runId 拒绝" },
+          { id:"proc-lease-2", title:"workspaceKey 可见性过滤", kind:"security",
+            files:["taskRealtimeBus.ts:840"] },
+          { id:"proc-lease-3", title:"防伪造 owner 结果", kind:"security",
+            files:["taskRealtimeBus.ts:912"], sec:"ownerHostId 不符直接丢包" },
+        ]},
+    ]},
+  { id:"wsid", title:"⑤ Workspace Identity", kind:"rule",
+    children:[
+      { id:"wsid-sep", title:"身份与路径分离", kind:"rule",
+        files:["packages/ui/src/lib/workspaceKey.ts","packages/shared/src/remote-workspace-identity.ts"],
+        note:"同一路径在不同远程主机是不同身份" },
+      { id:"wsid-sec", title:"身份隔离安全", kind:"rule",
+        children:[
+          { id:"wsid-sec-1", title:"CR-01 远程键不落本地", kind:"security",
+            files:["remote-workspace-identity.ts:160"],
+            sec:"防跨服务器授权串号" },
+          { id:"wsid-sec-2", title:"serverId 归一化", kind:"security",
+            files:["remote-workspace-identity.ts"], sec:"防 identity 拼接歧义致身份混淆" },
+          { id:"wsid-sec-3", title:"remoteSessionId⇒identity 配对", kind:"security",
+            files:["zcode-protocol-v4/controller.ts:114","desktopRemoteSessions.ts:324"],
+            sec:"缺 identity 的远程描述符直接拒绝" },
+        ]},
+      { id:"wsid-app", title:"身份 key 应用", kind:"rule",
+        files:["packages/services/src/paths.ts:220"],
+        sec:"去重/绑定/缓存/队列/持久化都以 identity 为键，非同路径" },
+    ]},
+  { id:"log", title:"⑥ 日志（脱敏与分级）", kind:"rule",
+    children:[
+      { id:"log-layer", title:"分层 logger", kind:"rule",
+        files:["packages/ui/src/logger.ts","packages/services/src/logger/serviceLogger.ts"],
+        sec:"renderer 生产 no-op；serviceLogger debug 门控到 dev" },
+      { id:"log-redact", title:"日志脱敏", kind:"rule",
+        files:["packages/desktop/src/main/exportLogs.ts","armsEventRedaction.ts"],
+        children:[
+          { id:"log-redact-1", title:"敏感族+白名单", kind:"security",
+            files:["exportLogs.ts"], sec:"token/authorization/password/api key/URL query" },
+          { id:"log-redact-2", title:"REDACTED_PLACEHOLDER", kind:"feature",
+            sec:"深度超限 JSON_DEPTH_EXCEEDED 防深递归" },
+          { id:"log-redact-3", title:"扩展点：新字段先判敏感", kind:"extend",
+            ext:"敏感键加入 SENSITIVE_KEY_NAME_REGEX 或不记录" },
+        ]},
+      { id:"log-rule", title:"不写凭据/用户数据/内网地址", kind:"rule" },
+    ]},
+  { id:"sp", title:"⑦ 专项安全机制（重点扩展区）", kind:"security",
+    children:[
+      { id:"sp-cred", title:"凭据加密", kind:"security",
+        files:["packages/shared/src/credential-security/systemCredentialCipher.ts"],
+        note:"AES-256-GCM；默认 OS keyring→0600 文件→env",
+        sec:"✅已缓解：systemKeyStore 优先，legacy fallback 仅兼容旧容器",
+        ext:"旧容器迁移后移除 legacy fallback；SECRET 加最小熵校验",
+        children:[
+          { id:"sp-cred-1", title:"OS keyring 优先", kind:"security",
+            files:["systemCredentialCipher.ts:250"], sec:"0600 私有文件回退；来源钉扎 enc:v2" },
+          { id:"sp-cred-2", title:"⚠️ legacy fallback 残留", kind:"risk",
+            files:["systemCredentialCipher.ts:184"],
+            risk:"可推导 fallback 仅作旧记录读取/迁移，非默认运行时密钥" },
+        ]},
+      { id:"sp-nav", title:"主窗口导航守卫", kind:"security",
+        files:["packages/desktop/src/main/desktopWindowChrome.ts:300"],
+        sec:"guardWindowNavigation：非应用入口一律 preventDefault+warn(不含URL)",
+        children:[
+          { id:"sp-nav-1", title:"生产包忽略继承 dev URL", kind:"security",
+            files:["desktopWindowChrome.ts:313"] },
+          { id:"sp-nav-2", title:"运行时验收", kind:"feature",
+            files:["test/security/main-window-navigation-guard.runtime.test.mjs"] },
+        ]},
+      { id:"sp-ext", title:"openExternal 校验", kind:"security",
+        files:["packages/desktop/src/main/desktopMainIpcRemote.ts:90"],
+        sec:"✅已修复：isAllowedExternalOpenUrl 白名单 http/https/file",
+        ext:"可收紧：file 路径前缀约束 + 高风险操作域名白名单" },
+      { id:"sp-srv", title:"Web server 鉴权", kind:"risk",
+        files:["packages/server/src/http.ts:80","packages/server/src/entry-http.ts"],
+        risk:"⚠️P1部分缓解：token可配但非默认必填，未默认绑127.0.0.1",
+        ext:"默认绑 127.0.0.1 + 非loopback强制token + 三端点统一鉴权" },
+      { id:"sp-deep", title:"Deep Link 信任边界", kind:"security",
+        files:["docs/security/deep-link-project-trust-boundary.md"],
+        children:[
+          { id:"sp-deep-1", title:"URL 放 -- 之后", kind:"security",
+            sec:"防旧注册的 --inspect 起调试器" },
+          { id:"sp-deep-2", title:"项目配置白名单", kind:"security",
+            sec:"network/storage/permission 等运行参数不生效" },
+          { id:"sp-deep-3", title:"扩展：新字段默认拒绝", kind:"extend",
+            ext:"新增项目配置字段默认不向项目开放" },
+        ]},
+      { id:"sp-hook", title:"Workspace Hook Trust", kind:"security",
+        files:["packages/services/src/hooks/workspaceHookSettingsModel.ts"],
+        children:[
+          { id:"sp-hook-1", title:"identity+digest 命中才执行", kind:"security",
+            sec:"远程授权键不落本地命名空间（CR-01）" },
+          { id:"sp-hook-2", title:"默认不信任", kind:"security",
+            sec:"workspaceHookTrustEnabled 默认关闭，开≠自动信任" },
+          { id:"sp-hook-3", title:"日志不记脚本内容", kind:"security",
+            sec:"只记 reason code/digest 短摘要/identity SHA-256" },
+        ]},
+      { id:"sp-perm", title:"权限模式审批", kind:"security",
+        files:["apps/zcode-cli/packages/core/src/permission/broker.ts"],
+        children:[
+          { id:"sp-perm-1", title:"plan>build>edit>guarded>yolo", kind:"security",
+            files:["packages/shared/src/subagent-profile-parser.ts"],
+            sec:"父 guarded 时子 bypassPermissions 收紧为 guarded" },
+          { id:"sp-perm-2", title:"危险命令审批优先于 allow", kind:"security",
+            files:["tool/handlers/bash-readonly-policy-*"] },
+          { id:"sp-perm-3", title:"插件 agent 只更严格才生效", kind:"security",
+            sec:"防模型委派给插件 agent 借宽松模式免审批" },
+        ]},
+      { id:"sp-oauth", title:"OAuth / JWT", kind:"security",
+        files:["packages/ui/src/hooks/useTokenRefresh.ts","packages/services/src/oauth/oauthService.ts"],
+        sec:"401 自动刷新，失败 logoutAll；换代序号防旧会话串用" },
+      { id:"sp-cua", title:"CUA 权限 Broker", kind:"security",
+        files:["packages/services/src/cua-permission-broker/stableCuaTransport.ts"],
+        sec:"helper 生命周期与 agent runtime 隔离；admission gate" },
+      { id:"sp-mcp", title:"MCP OAuth", kind:"security",
+        files:["docs/mcp-oauth-two-phase.md"],
+        sec:"仓库提供的插件配置值不可信（插件启动可能早于审批）" },
+    ]},
+  { id:"road", title:"⑧ 扩展路线图（含审计状态）", kind:"extend",
+    children:[
+      { id:"road-fixed", title:"✅ 审计已修复", kind:"security",
+        children:[
+          { id:"road-f1", title:"Docker 弱凭据（已删脚本）", kind:"security" },
+          { id:"road-f2", title:"凭据→OS keyring/0600文件", kind:"security", files:["systemCredentialCipher.ts"] },
+          { id:"road-f3", title:"openExternal 协议白名单", kind:"security", files:["desktopMainIpcRemote.ts:90"] },
+          { id:"road-f4", title:"二维码改短期token", kind:"security", files:["web-remote-control.ts:178"] },
+        ]},
+      { id:"road-p0", title:"⚠️ P0 依赖漏洞（待办）", kind:"risk",
+        risk:"19 high/42 moderate：axios/protobufjs/fast-uri/mermaid/dompurify/hono等",
+        ext:"pnpm update -r 或 pnpm.overrides 锁补丁版" },
+      { id:"road-p1b", title:"⚠️ Web server 鉴权（残留）🟢", kind:"risk",
+        files:["packages/server/src/http.ts"],
+        risk:"token 可配但非默认必填",
+        ext:"默认绑127.0.0.1 + 非loopback强制token" },
+      { id:"road-p2c", title:"⚠️ 调试 server CORS（待办）🟢", kind:"extend",
+        files:["apps/zcode-cli/packages/debug/server/index.ts:29"],
+        ext:"默认仅本机 UI origin + 敏感端点 token" },
+      { id:"road-p3", title:"P3 secret scanning 🟢", kind:"extend",
+        ext:"CI 加 gitleaks/trufflehog 防 .env* 入库" },
+      { id:"road-new", title:"新增安全功能通用入口", kind:"extend",
+        note:"①先spec ②声明模块边界 ③特权走4步 ④远程传identity ⑤补E2E ⑥日志脱敏 ⑦跑门禁" },
+    ]},
+  ]};
+
+/* ───────────── 布局（横向树） ───────────── */
+const NODE_W=232, NODE_H=54, GAP_X=74, GAP_Y=14;
+const collapsed=new Set();
+// 默认折叠到二级（root 的直接子级的 children 收起）
+DATA.children.forEach(c=>collapsed.add(c.id));
+
+const kindLabel={root:"总览",rule:"开发规则",feature:"功能点",security:"安全切面",risk:"已知风险",extend:"可扩展点"};
+const kindColor={root:"#26345a",rule:"var(--rule)",feature:"var(--feature)",security:"var(--security)",risk:"var(--risk)",extend:"var(--extend)"};
+
+function visibleChildren(n){ return (collapsed.has(n.id)||!n.children)?[]:n.children; }
+function hasChildren(n){ return n.children&&n.children.length>0; }
+
+// 计算每个节点子树高度
+function layout(){
+  const pos=new Map(); let y=0;
+  function walk(n,depth){
+    const kids=visibleChildren(n);
+    let my;
+    if(kids.length===0){ my=y; y+=NODE_H+GAP_Y; }
+    else{
+      kids.forEach(k=>walk(k,depth+1));
+      const first=pos.get(kids[0].id).y, last=pos.get(kids[kids.length-1].id).y;
+      my=(first+last)/2;
+    }
+    pos.set(n.id,{x:depth*(NODE_W+GAP_X), y:my, node:n, depth});
+  }
+  walk(DATA,0);
+  return pos;
+}
+
+const svg=document.getElementById('svg');
+const viewport=document.getElementById('viewport');
+const NS='http://www.w3.org/2000/svg';
+let positions=new Map();
+
+function el(name,attrs){const e=document.createElementNS(NS,name);for(const k in attrs)e.setAttribute(k,attrs[k]);return e;}
+
+function render(){
+  positions=layout();
+  viewport.innerHTML='';
+  const links=[],nodes=[];
+  positions.forEach(p=>{
+    nodes.push(p);
+    visibleChildren(p.node).forEach(c=>{ if(positions.get(c.id)) links.push([p,positions.get(c.id)]); });
+  });
+  // links
+  links.forEach(([a,b])=>{
+    const x1=a.x+NODE_W, y1=a.y+NODE_H/2, x2=b.x, y2=b.y+NODE_H/2;
+    const mx=(x1+x2)/2;
+    const path=el('path',{d:`M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`,class:'link','data-a':a.node.id,'data-b':b.node.id});
+    viewport.appendChild(path);
+  });
+  // nodes
+  nodes.forEach(p=>{
+    const n=p.node;
+    const g=el('g',{class:`node k-${n.kind}`,transform:`translate(${p.x},${p.y})`,'data-id':n.id});
+    const rect=el('rect',{width:NODE_W,height:NODE_H,rx:10});
+    g.appendChild(rect);
+    // caret
+    if(hasChildren(n)){
+      const car=el('text',{x:NODE_W-16,y:NODE_H/2+4,class:'car','text-anchor':'middle'});
+      car.textContent=collapsed.has(n.id)?'▸':'▾';
+      g.appendChild(car);
+    }
+    // title（截断）
+    const t=el('text',{x:12,y:n.note||n.files?22:NODE_H/2+5,class:'t'});
+    t.textContent=fit(n.title, hasChildren(n)?26:30);
+    g.appendChild(t);
+    // subtitle
+    const sub=n.risk?'⚠ '+(n.riskKind||'风险'):(n.files?shortFile(n.files[0]):(n.note||''));
+    if(n.note||n.files||n.risk){
+      const s=el('text',{x:12,y:40,class:'s'});
+      s.textContent=fit(n.risk?'点击查看风险与扩展':sub,32);
+      g.appendChild(s);
+    }
+    g.addEventListener('click',e=>{e.stopPropagation();onNodeClick(n,g);});
+    g.addEventListener('mouseenter',()=>showOutline(n.id));
+    viewport.appendChild(g);
+  });
+  // 画布尺寸
+  let maxX=0,maxY=0,minY=Infinity;
+  positions.forEach(p=>{maxX=Math.max(maxX,p.x+NODE_W);maxY=Math.max(maxY,p.y+NODE_H);minY=Math.min(minY,p.y);});
+  svg.setAttribute('viewBox',`0 0 ${maxX+60} ${maxY+40}`);
+  buildOutline();
+  resetView(false);
+}
+
+function fit(s,n){s=String(s);return s.length>n?s.slice(0,n-1)+'…':s;}
+function shortFile(f){const p=f.split(/[\\/]/);return p.length>2?'…/'+p.slice(-2).join('/'):f;}
+
+/* ───────────── 交互 ───────────── */
+let scale=1,tx=0,ty=0;
+function applyTransform(){viewport.setAttribute('transform',`translate(${tx},${ty}) scale(${scale})`);}
+function resetView(fit=true){
+  scale=0.82;
+  const b=DATA.children.length;
+  tx=30; ty= - (positions.get(DATA.id)? positions.get(DATA.id).y*scale :0) + svg.clientHeight/2 - 140;
+  applyTransform();
+}
+document.getElementById('zoomIn').onclick=()=>{scale=Math.min(scale*1.2,3);applyTransform();};
+document.getElementById('zoomOut').onclick=()=>{scale=Math.max(scale/1.2,0.2);applyTransform();};
+document.getElementById('reset').onclick=()=>resetView();
+document.getElementById('expandAll').onclick=()=>{collapsed.clear();render();};
+document.getElementById('collapseAll').onclick=()=>{collapsed.clear();DATA.children.forEach(c=>collapsed.add(c.id));render();};
+
+// 平移
+let pan=null;
+svg.addEventListener('pointerdown',e=>{pan={x:e.clientX,y:e.clientY,tx,ty};svg.setPointerCapture(e.pointerId);});
+svg.addEventListener('pointermove',e=>{if(!pan)return;tx=pan.tx+(e.clientX-pan.x);ty=pan.ty+(e.clientY-pan.y);applyTransform();});
+svg.addEventListener('pointerup',()=>pan=null);
+svg.addEventListener('wheel',e=>{e.preventDefault();const f=e.deltaY<0?1.1:0.9;scale=Math.min(Math.max(scale*f,0.2),3);applyTransform();},{passive:false});
+
+// 节点点击：切换折叠 + 显示详情
+let selected=null;
+function onNodeClick(n,g){
+  if(hasChildren(n)){ collapsed.has(n.id)?collapsed.delete(n.id):collapsed.add(n.id); render(); }
+  showDetail(n);
+  if(selected)selected.classList.remove('active');
+  g.classList.add('active'); selected=g;
+}
+
+// 详情卡
+const detail=document.getElementById('detail'),dbody=document.getElementById('dbody');
+document.getElementById('dclose').onclick=()=>detail.hidden=true;
+function showDetail(n){
+  const k=kindLabel[n.kind]||'';
+  let html=`<h3>${esc(n.title)}</h3><span class="kind" style="background:${kindColor[n.kind]}22;color:${kindColor[n.kind]==='var(--risk)'?'#ff8a96':kindColor[n.kind]};border:1px solid ${kindColor[n.kind]}">${k}</span>`;
+  if(n.note)html+=`<div class="row"><div class="lbl">功能点</div>${esc(n.note)}</div>`;
+  if(n.files&&n.files.length){
+    html+=`<div class="row files"><div class="lbl">关键代码</div>`+n.files.map(f=>`<code>${esc(f)}</code>`).join(' ')+`</div>`;
+  }
+  if(n.sec)html+=`<div class="row"><div class="lbl">安全切面</div>${esc(n.sec)}</div>`;
+  if(n.ext)html+=`<div class="row"><div class="lbl">🟢 可扩展点</div>${esc(n.ext)}</div>`;
+  if(n.risk)html+=`<div class="riskbox"><b>⚠ 已知风险</b><br/>${esc(n.risk)}</div>`;
+  if(hasChildren(n))html+=`<div class="row"><div class="lbl">子节点</div>${n.children.map(c=>esc(c.title)).join('、')}</div>`;
+  dbody.innerHTML=html;
+  // 定位到侧栏右侧固定处
+  detail.hidden=false;
+  detail.style.left=(340+24)+'px';
+  detail.style.top='60px';
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+/* ───────────── 侧栏大纲 + 搜索 ───────────── */
+const outline=document.getElementById('outline');
+function buildOutline(filter=''){
+  outline.innerHTML='';
+  const items=[];
+  (function walk(n,d){ if(n.id!=='root')items.push([n,d]); (n.children||[]).forEach(c=>walk(c,d+1)); })(DATA,0);
+  items.forEach(([n,d])=>{
+    const text=(n.title+' '+(n.files||[]).join(' ')+' '+(n.sec||'')+' '+(n.note||'')).toLowerCase();
+    if(filter&&!text.includes(filter))return;
+    const div=document.createElement('div');
+    div.className='ol-item'; div.dataset.id=n.id;
+    div.style.paddingLeft=(10+d*12)+'px';
+    div.innerHTML=`${esc(n.title)}<span class="tag" style="background:${kindColor[n.kind]}22;color:${kindColor[n.kind]}">${kindLabel[n.kind]}</span>`;
+    div.onclick=()=>{
+      // 确保展开到该节点
+      expandTo(n.id);
+      showDetail(n);
+      centerOn(n.id);
+    };
+    outline.appendChild(div);
+  });
+}
+function showOutline(id){
+  outline.querySelectorAll('.ol-item').forEach(e=>e.classList.toggle('active',e.dataset.id===id));
+}
+function expandTo(id){
+  // 找到路径并展开祖先
+  const path=[];
+  (function find(n,anc){ if(n.id===id){path.push(...anc);return true;} return (n.children||[]).some(c=>find(c,[...anc,n.id])); })(DATA,[]);
+  let changed=false;
+  path.forEach(a=>{if(collapsed.has(a)){collapsed.delete(a);changed=true;}});
+  if(changed)render();
+}
+function centerOn(id){
+  const p=positions.get(id); if(!p)return;
+  scale=Math.max(scale,0.9);
+  tx=svg.clientWidth/2-(p.x+NODE_W/2)*scale+80;
+  ty=svg.clientHeight/2-(p.y+NODE_H/2)*scale;
+  applyTransform();
+}
+document.getElementById('search').addEventListener('input',e=>buildOutline(e.target.value.trim().toLowerCase()));
+
+// 图例过滤（高亮同类，其他变暗）
+document.querySelectorAll('.lg').forEach(lg=>{
+  lg.onclick=()=>{
+    const k=lg.dataset.k;
+    const active=lg.classList.toggle('off');
+    viewport.querySelectorAll('.node').forEach(nd=>{
+      nd.classList.toggle('dim', active && !nd.classList.contains('k-'+k) && !nd.classList.contains('k-root'));
+    });
+  };
+});
+
+svg.addEventListener('click',()=>{detail.hidden=true; if(selected){selected.classList.remove('active');selected=null;}});
+window.addEventListener('resize',()=>resetView(false));
+
+render();
+</script>
+</body>
+</html>

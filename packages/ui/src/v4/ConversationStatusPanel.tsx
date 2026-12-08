@@ -33,6 +33,7 @@ import {
   GitBranchIcon,
   GoalIcon,
   ListChecksIcon,
+  NetworkIcon,
   PauseIcon,
   PlayIcon,
   CircleStopIcon,
@@ -139,7 +140,7 @@ export function ComposerStatusRow({ children }: { children: ReactNode }) {
       const next = sizes
         .filter(
           (item) =>
-            ["todo", "git", "activity"].includes(item.id) &&
+            ["todo", "git", "activity", "mindmap"].includes(item.id) &&
             (total > element.clientWidth + 0.5 || item.full > item.max + 0.5),
         )
         .map((item) => item.id);
@@ -208,15 +209,19 @@ export function StatusCapsule({
   tone,
   attention = false,
   dataAttributes,
+  onPress,
+  pressed,
 }: {
   id: string;
   label: ReactNode;
   secondary?: ReactNode;
   icon: ReactNode;
-  children: ReactNode;
+  children?: ReactNode;
   tone?: "warning" | "destructive";
   attention?: boolean;
   dataAttributes?: Record<`data-${string}`, string | number | undefined>;
+  onPress?: () => void;
+  pressed?: boolean;
 }) {
   const shared = useContext(StatusCapsuleContext);
   const hideLabel = shared?.hiddenLabels.includes(id) ?? false;
@@ -234,62 +239,67 @@ export function StatusCapsule({
   useEffect(() => {
     if (attention) trigger.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [attention]);
+  const button = (
+    <Button
+      ref={trigger}
+      type="button"
+      variant="outline"
+      size="sm"
+      data-status-capsule={id}
+      {...dataAttributes}
+      onClick={onPress}
+      aria-pressed={pressed}
+      aria-label={(hideLabel || onPress) && typeof label === "string" ? label : undefined}
+      // 基础 Button 的 bg-clip-padding 会让边框下方缺少背景；胶囊局部覆盖以保持边缘连续。
+      className={cn(
+        "relative grid h-8 min-w-min max-w-64 shrink gap-1.5 rounded-full border-[0.5px] border-input-border bg-input bg-clip-border backdrop-blur-md pl-2 pr-2.5 text-ui-base shadow-(--shadow-composer-soft) @max-[640px]:gap-1",
+        // flex 的 min-w-0 会把外框缩得比固定图标与数字更窄；Grid 最小列宽保护这些槽位。
+        hideLabel
+          ? "grid-cols-[auto_auto] shrink-0"
+          : secondary != null
+            ? "grid-cols-[auto_minmax(0,1fr)_auto]"
+            : "grid-cols-[auto_minmax(0,1fr)]",
+        tone === "warning" && "text-warning",
+        tone === "destructive" && "text-destructive",
+        onPress && "aria-pressed:border-border-hover aria-pressed:bg-selected",
+      )}
+    >
+      <span
+        className={cn(
+          "flex h-4 shrink-0 items-center justify-center",
+          id === "activity" ? "min-w-4" : "w-4",
+        )}
+      >
+        {icon}
+      </span>
+      <span
+        data-capsule-label
+        className={cn(
+          "min-w-0 text-ui-base",
+          hideLabel
+            ? "pointer-events-none invisible absolute w-max whitespace-nowrap"
+            : "overflow-hidden",
+        )}
+      >
+        {typeof label === "string" ? <StatusCapsuleTitle title={label} /> : label}
+      </span>
+      {secondary != null ? (
+        <span
+          data-status-capsule-secondary
+          className="flex shrink-0 items-center gap-1 text-ui-sm text-foreground-subtle tabular-nums"
+        >
+          {secondary}
+        </span>
+      ) : null}
+    </Button>
+  );
+  if (onPress) return button;
   return (
     <Popover
       open={open}
       onOpenChange={(next) => (shared ? shared.setOpen(next ? id : null) : setLocalOpen(next))}
     >
-      <PopoverTrigger asChild>
-        <Button
-          ref={trigger}
-          type="button"
-          variant="outline"
-          size="sm"
-          data-status-capsule={id}
-          {...dataAttributes}
-          aria-label={hideLabel && typeof label === "string" ? label : undefined}
-          // 基础 Button 的 bg-clip-padding 会让边框下方缺少背景；胶囊局部覆盖以保持边缘连续。
-          className={cn(
-            "relative grid h-8 min-w-min max-w-64 shrink gap-1.5 rounded-full border-[0.5px] border-input-border bg-input bg-clip-border backdrop-blur-md pl-2 pr-2.5 text-ui-base shadow-(--shadow-composer-soft) @max-[640px]:gap-1",
-            // flex 的 min-w-0 会把外框缩得比固定图标与数字更窄；Grid 最小列宽保护这些槽位。
-            hideLabel
-              ? "grid-cols-[auto_auto] shrink-0"
-              : secondary != null
-                ? "grid-cols-[auto_minmax(0,1fr)_auto]"
-                : "grid-cols-[auto_minmax(0,1fr)]",
-            tone === "warning" && "text-warning",
-            tone === "destructive" && "text-destructive",
-          )}
-        >
-          <span
-            className={cn(
-              "flex h-4 shrink-0 items-center justify-center",
-              id === "activity" ? "min-w-4" : "w-4",
-            )}
-          >
-            {icon}
-          </span>
-          <span
-            data-capsule-label
-            className={cn(
-              "min-w-0 text-ui-base",
-              hideLabel
-                ? "pointer-events-none invisible absolute w-max whitespace-nowrap"
-                : "overflow-hidden",
-            )}
-          >
-            {typeof label === "string" ? <StatusCapsuleTitle title={label} /> : label}
-          </span>
-          {secondary != null ? (
-            <span
-              data-status-capsule-secondary
-              className="flex shrink-0 items-center gap-1 text-ui-sm text-foreground-subtle tabular-nums"
-            >
-              {secondary}
-            </span>
-          ) : null}
-        </Button>
-      </PopoverTrigger>
+      <PopoverTrigger asChild>{button}</PopoverTrigger>
       {open ? (
         <PopoverContent
           side="top"
@@ -353,6 +363,9 @@ export interface ConversationStatusPanelProps {
   onStopSubagent?: (control: { taskId: string; executionId: string }) => void;
   onOpenSubagentSession?: (request: OpenSubagentSideTabRequest) => void;
   onOpenSubagentDirectory?: (request: OpenSubagentDirectorySideTabRequest) => void;
+  onOpenExecutionMindmap?: () => void;
+  executionMindmapOpen?: boolean;
+  executionMindmapBadge?: number;
   onOpenWorkflowRun?: (target: ConversationStatusPanelWorkflowRunTarget) => void;
   onOpenWorkflowRunDirectory?: (request: OpenWorkflowRunDirectorySideTabRequest) => void;
 }
@@ -1665,6 +1678,17 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
           ) : null}
         </StatusCapsule>
       ) : null}
+      {props.onOpenExecutionMindmap && (
+        <StatusCapsule
+          id="mindmap"
+          dataAttributes={{ "data-testid": "status-capsule-execution-mindmap" }}
+          icon={<NetworkIcon className="size-4" />}
+          label={intl.formatMessage({ id: "executionMindmap.title" })}
+          secondary={props.executionMindmapBadge}
+          onPress={closeOnNavigate(props.onOpenExecutionMindmap)}
+          pressed={props.executionMindmapOpen ?? false}
+        />
+      )}
     </>
   );
 }

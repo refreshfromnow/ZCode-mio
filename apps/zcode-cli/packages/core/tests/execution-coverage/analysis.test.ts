@@ -63,6 +63,170 @@ describe("analyzeExecutionCoverage", () => {
     expect(ordinary.hasGaps).toBe(false);
   });
 
+  it("uses an explicit goal URL as the assessment scope", () => {
+    const report = analyzeExecutionCoverage({
+      request: "Continue the current goal.",
+      goalObjective: "/goal Review API coverage for https://api.example.test.",
+      toolCalls: [
+        {
+          toolCallId: "in-scope-goal-request",
+          toolName: "WebFetch",
+          input: { url: "https://api.example.test/v1/items" },
+          output: { statusCode: 200 },
+          status: "completed",
+        },
+        {
+          toolCallId: "out-of-scope-goal-request",
+          toolName: "WebFetch",
+          input: { url: "https://outside.example.org/private" },
+          output: { statusCode: 200 },
+          status: "completed",
+        },
+      ],
+    });
+
+    expect(report.businessLines.map(({ rootDomain }) => rootDomain)).toEqual(["example.test"]);
+    expect(report.businessLines[0]?.domains.map(({ hostname }) => hostname)).toEqual([
+      "api.example.test",
+    ]);
+    expect(getDomain(report, "api.example.test").endpoints).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/v1/items", tested: true }),
+    );
+  });
+
+  it("infers the scope of a URL-less goal from recorded tools and assistant observations", () => {
+    const report = analyzeExecutionCoverage({
+      request: "Continue the current goal.",
+      goalObjective: "/goal Review this site's API coverage.",
+      messages: [
+        {
+          role: "assistant",
+          text: "[Intent: Verify the observed endpoint.] [Fact: The page linked to the API.] GET https://api.example.test/v1/observed",
+        },
+      ],
+      toolCalls: [
+        {
+          toolCallId: "goal-web-fetch",
+          toolName: "WebFetch",
+          input: { url: "https://api.example.test/v1/items?page=valid" },
+          output: { statusCode: 200, body: { success: true } },
+          status: "completed",
+        },
+        {
+          toolCallId: "goal-browser-navigation",
+          toolName: "browser_navigate",
+          input: { url: "https://api.example.test/v1/navigation" },
+          output: {
+            statusCode: 200,
+            body: "GET /v1/browser-output; observed external link GET https://output-only.example.org/v2/catalog",
+          },
+          status: "completed",
+        },
+        {
+          toolCallId: "goal-bash-request",
+          toolName: "Bash",
+          input: { command: 'curl -sS "https://api.example.test/v1/items?page=invalid"' },
+          output: {
+            status: "completed",
+            exitCode: 0,
+            stdout: 'HTTP/1.1 422 Unprocessable Entity\r\n\r\n{"success":false} GET /v1/bash-output',
+          },
+          status: "completed",
+        },
+      ],
+      memoryText:
+        "Reference only: https://docs.example.test/v1/remembered and https://memory-only.example.net/v1/remembered",
+    });
+
+    const line = report.businessLines.find(({ rootDomain }) => rootDomain === "example.test");
+    expect(report.businessLines.map(({ rootDomain }) => rootDomain)).toEqual([
+      "example.org",
+      "example.test",
+    ]);
+    expect(line?.domains.map(({ hostname }) => hostname)).toEqual([
+      "api.example.test",
+      "docs.example.test",
+    ]);
+    const domain = getDomain(report, "api.example.test");
+    expect(domain.checks).toEqual({ http: true, parameterBoundary: true, openApi: false });
+    expect(domain.endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ method: "GET", path: "/v1/items", tested: true }),
+        expect.objectContaining({ method: "GET", path: "/v1/navigation", tested: true }),
+        expect.objectContaining({ method: "GET", path: "/v1/browser-output", tested: false }),
+        expect.objectContaining({ method: "GET", path: "/v1/bash-output", tested: false }),
+        expect.objectContaining({ method: "GET", path: "/v1/observed", tested: false }),
+      ]),
+    );
+    expect(report.openIntents).toContain("Verify the observed endpoint.");
+    expect(report.facts).toContain("The page linked to the API.");
+    expect(getDomain(report, "docs.example.test").endpoints).toContainEqual({
+      method: "GET",
+      path: "/v1/remembered",
+      parameters: [],
+      tested: false,
+    });
+    expect(getDomain(report, "output-only.example.org").endpoints).toEqual([
+      { method: "GET", path: "/v2/catalog", parameters: [], tested: false },
+    ]);
+    expect(getDomain(report, "output-only.example.org").checks).toEqual({
+      http: false,
+      parameterBoundary: false,
+      openApi: false,
+    });
+    expect(domain.covered).toBe(false);
+    expect(report.hasGaps).toBe(true);
+    expect(JSON.stringify(report)).not.toContain("memory-only.example.net");
+  });
+
+  it("excludes a CODE_TASK goal whose objective begins with /goal", () => {
+    const report = analyzeExecutionCoverage({
+      request: "Continue the current goal.",
+      goalObjective:
+        "/goal Write API coverage analyzer tests for https://api.example.test.",
+      toolCalls: [
+        {
+          toolCallId: "code-task-history",
+          toolName: "WebFetch",
+          input: { url: "https://api.example.test/v1/items" },
+          output: { statusCode: 200 },
+          status: "completed",
+        },
+      ],
+    });
+
+    expect(report.businessLines).toEqual([]);
+    expect(report.hasGaps).toBe(false);
+  });
+
+  it.each([
+    ["/target 探测 api.example.test", "example.test"],
+    ["/goal security recon for https://api.example.test", "example.test"],
+    ["/goal 排查本站服务", "example.test"],
+  ])("recognizes a coverage goal objective: %s", (goalObjective, expectedRoot) => {
+    const report = analyzeExecutionCoverage({
+      request: "Continue the current goal.",
+      goalObjective,
+      messages: [{ role: "assistant", text: "Observed GET https://api.example.test/v1/health" }],
+    });
+
+    expect(report.businessLines.map(({ rootDomain }) => rootDomain)).toEqual([expectedRoot]);
+  });
+
+  it("does not resume an old API target when the current request is a code task", () => {
+    const report = analyzeExecutionCoverage({
+      request: "Write unit tests for the API coverage analyzer.",
+      goalObjective: "/goal Review API coverage for https://old.example.test.",
+      messages: [
+        { role: "user", text: "Review API coverage for https://old.example.test." },
+        { role: "assistant", text: "GET https://old.example.test/v1/items" },
+      ],
+    });
+
+    expect(report.businessLines).toEqual([]);
+    expect(report.hasGaps).toBe(false);
+  });
+
   it("keeps the declared POST method for a static fetch with an absolute URL", () => {
     const report = analyzeExecutionCoverage({
       request: "Review API coverage for https://api.example.test.",

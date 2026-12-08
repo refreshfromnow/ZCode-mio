@@ -6,4 +6,9 @@ export type {
   ExecutionCoverageInput,
 } from "./types.js";
 export { analyzeExecutionCoverage, isExecutionCoverageRequest } from "./analysis.js";
-export { reviewTargets as executionCoverageTargets } from "./assets.js";
+export { recordedBashOutput } from "./requests.js";
+export {
+  reviewTargets as executionCoverageTargets,
+  goalCoverageTargets,
+  isExecutionCoverageGoal,
+} from "./assets.js";

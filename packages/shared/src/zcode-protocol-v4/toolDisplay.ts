@@ -2,7 +2,7 @@
 // 从 rows.ts 拆出：两侧增量叠加后 rows.ts 触发 oxlint max-lines(400)。
 // 本文件只含不依赖 rowBaseFields 的纯展示 union，rows.ts 单向依赖它，无循环。
 import { z } from "zod";
-import { bashOutputDisplaySchema } from "../bash-output-display.js";
+import { bashExecutionSchema, bashOutputDisplaySchema } from "../bash-output-display.js";
 import { timestampSchema } from "./core.js";
 import { OFFICIAL_MCP_TOOL_ERROR_CODES } from "../official-mcp-tool-error.js";
 import { cuaRequestAccessStatusSchema } from "./cuaPermission.js";
@@ -176,6 +176,7 @@ export type ToolResultDisplay = z.infer<typeof toolResultDisplaySchema>;
 // 无卡。代价是 skew 变静默，补偿手段是构造侧与镜像侧的 parity 测试，而不是让线上订阅去发现。
 export const toolOutputSchema = z.object({
   text: z.string(),
+  bashExecution: bashExecutionSchema.optional().catch(undefined),
   display: toolResultDisplaySchema.optional().catch(undefined),
   truncated: z
     .object({
@@ -277,6 +278,8 @@ const toolCallMcpDisplaySchema = z
   .strict();
 
 export const toolCallDisplaySchema = z.discriminatedUnion("kind", [
+  // 旧记录可能把 Bash 输出放在工具行本身。两种位置共用同一份有界输出格式。
+  bashOutputDisplaySchema,
   toolCallNodeReplImageDisplaySchema,
   toolCallTaskOutputDisplaySchema,
   toolCallRespondToCoordinatorDisplaySchema,

@@ -1,6 +1,10 @@
 import { z } from "zod";
 import { PersistedToolSearchContentSchema } from "./tool-search.js";
-import { OFFICIAL_MCP_TOOL_ERROR_CODES } from "@zcode/shared";
+import {
+  bashExecutionSchema,
+  OFFICIAL_MCP_TOOL_ERROR_CODES,
+  type BashExecution,
+} from "@zcode/shared";
 import {
   MCP_APPS_RESOURCE_URI_MAX_CHARS,
   MCP_APPS_CONTENT_MAX_BYTES,
@@ -330,6 +334,20 @@ export type NodeReplCuaAppDisplay = z.infer<typeof nodeReplCuaAppDisplaySchema>;
 
 export type ToolResultDisplayPayload = z.infer<typeof toolResultDisplayPayloadSchema>;
 
+export function bashResultForHistory(result?: {
+  bashExecution?: BashExecution;
+  display?: ToolResultDisplayPayload;
+  serialization?: { truncated: boolean };
+}) {
+  const display = result?.display?.kind === "bash_output" ? result.display : undefined;
+  if (!result?.bashExecution && !display && !result?.serialization?.truncated) return;
+  return {
+    execution: result?.bashExecution,
+    display: display && { output: display.output, truncated: display.truncated },
+    truncated: result?.serialization?.truncated,
+  };
+}
+
 export const toolResultSerializationMetadataSchema = z
   .object({
     truncated: z.boolean(),
@@ -348,6 +366,7 @@ export const completedToolPartMetadataSchema = z
     modelContent: z.union([z.string(), PersistedToolSearchContentSchema]).optional(),
     schemaVersion: z.literal(COMPLETED_TOOL_PART_METADATA_SCHEMA_VERSION),
     display: toolResultDisplayPayloadSchema.optional(),
+    bashExecution: bashExecutionSchema.optional().catch(undefined),
     serialization: toolResultSerializationMetadataSchema.optional(),
     /** 工具正常返回、但模型收到的 tool_result 带 is_error 时为 true；冷恢复据此还原 is_error。 */
     providerIsError: z.boolean().optional(),

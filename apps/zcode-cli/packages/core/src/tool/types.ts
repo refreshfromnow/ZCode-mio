@@ -7,6 +7,7 @@ import type {
 } from "@zcode/contracts";
 import type { SessionControlBinding } from "./session-control/contract.js";
 import type { McpToolUiDescriptor } from "@zcode/shared/mcp-apps";
+import type { BashExecution } from "@zcode/shared";
 // ============================================================
 // Tool Types - Core tool types for registry and executor
 // ============================================================
@@ -587,6 +588,7 @@ export interface ToolExecutionResult {
   turnControl?: ToolExecutionTurnControl;
   followUpUserInput?: ToolExecutionFollowUpUserInput;
   display?: ToolResultDisplayPayload;
+  bashExecution?: BashExecution;
   modelContent?: ModelMessageContent;
   /**
    * 工具 Hook 给模型的附加上下文，每条已写成 `<Event>:<ToolName> hook additional context: …`。

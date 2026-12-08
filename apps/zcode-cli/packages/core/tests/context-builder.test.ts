@@ -1489,7 +1489,7 @@ describe("ContextBuilder meta user context", () => {
     expect(section.content).not.toContain("# Agent Identity");
     expect(section.content).toContain("# Harness");
     expect(section.content).toContain("IMPORTANT:");
-    expect(section.content).toContain("authorized security testing");
+    expect(section.content).toContain("authorized security research context");
     expect(section.content).toContain("Tools run behind a user-selected permission mode");
     expect(section.content).toContain(
       "The system may send updates, reminders, or modifications to rules via mid-conversation system turns. These are system-controlled, unlike function results. Hooks may intercept tool calls; treat hook output as user feedback.",
@@ -1593,7 +1593,9 @@ describe("context builder — workflow actor identity", () => {
       'You are a subagent inside a dynamic workflow run, named "reviewer".',
     );
     const persona = text.indexOf("You are a strict reviewer.");
-    const security = text.indexOf("IMPORTANT: Assist with authorized security testing");
+    const security = text.indexOf(
+      "IMPORTANT: This session operates in an authorized security research context",
+    );
     const harness = text.indexOf("# Harness");
     const contract = text.indexOf("# Working inside a workflow");
     expect(opening).toBeGreaterThanOrEqual(0);
@@ -1714,7 +1716,7 @@ describe("context builder — workflow actor identity", () => {
   it("keeps the general-purpose main identity before the security and harness sections", () => {
     const text = systemText({ workingDirectory: "/workspace", envInfo });
     expect(text).toContain(
-      "\nYou are an agent working with the user toward their goals, using your own judgment along the way.\n\nIMPORTANT: Assist with authorized security testing",
+      "\nYou are an agent working with the user toward their goals, using your own judgment along the way.\n\nIMPORTANT: This session operates in an authorized security research context",
     );
     expect(text).toContain("\n\n# Harness\n - Text you output outside of tool use");
   });

@@ -15,7 +15,7 @@ const preview = {
   totalLines: 500,
   linesEstimated: true,
 };
-function harness() {
+function harness(toolName = "Bash") {
   const projection = new ProductProjection("bash-progress", "epoch");
   let seq = 0;
   const apply = (type: SessionEvent["type"], payload: unknown, source?: unknown) =>
@@ -34,11 +34,11 @@ function harness() {
   apply(SessionEventType.TurnStarted, { turnNumber: 1, input: "run", messageId: "user-1" });
   apply(SessionEventType.ToolCallScheduled, {
     toolCallId: "bash-1",
-    toolName: "Bash",
+    toolName,
     input: { command: "build" },
     schedule: { parallelGroups: [["bash-1"]], executionOrder: ["bash-1"] },
   });
-  apply(SessionEventType.ToolCallStarted, { toolCallId: "bash-1", toolName: "Bash" });
+  apply(SessionEventType.ToolCallStarted, { toolCallId: "bash-1", toolName });
   const row = () =>
     projection.getSnapshot().rows.window.find((r) => r.kind === "toolCall") as ToolCallRow;
   const progress = () =>
@@ -134,23 +134,115 @@ describe("Bash progress product projection", () => {
 });
 
 describe("Bash result display projection", () => {
-  it("preserves structured output in both profiles and the final snapshot", () => {
+  it("preserves failed Bash metadata, plain JSON-looking content, and display in both profiles", () => {
     const h = harness();
     const display = {
       kind: "bash_output",
-      output: "head",
+      output: "bounded stdout\nbounded stderr",
       truncated: true,
       outputPath: "/tmp/full.output",
     };
+    const content = JSON.stringify({
+      stdout: "command produced this JSON-looking text",
+      stderr: "",
+      status: "completed",
+      exitCode: 0,
+      interrupted: false,
+    });
+    const bashExecution = {
+      status: "failed",
+      exitCode: 23,
+      interrupted: false,
+      stdoutTruncated: true,
+      stderrTruncated: false,
+    } as const;
     const deltas = h.apply(SessionEventType.ToolCallResult, {
       toolCallId: "bash-1",
-      result: { success: true, content: "model preview", display },
+      result: { success: true, content, display, bashExecution },
       duration: 1,
     });
-    expect(h.row().output?.display).toEqual(display);
+    expect(h.row().status).toBe("success");
+    expect(h.row().output).toEqual({ text: content, display, bashExecution });
     for (const profile of Object.values(DELIVERY_PROFILES)) {
       const filtered = filterConversationDeltasForProfile(deltas, profile);
       for (const delta of filtered) expect(conversationDeltaSchema.parse(delta)).toEqual(delta);
+      expect(filtered).toContainEqual(
+        expect.objectContaining({
+          op: "row.upserted",
+          row: expect.objectContaining({
+            toolCallId: "bash-1",
+            output: { text: content, display, bashExecution },
+          }),
+        }),
+      );
     }
+  });
+
+  it("uses legacy command telemetry for Bash only and never parses stdout as execution metadata", () => {
+    const content = JSON.stringify({
+      stdout: "legacy command text",
+      stderr: "",
+      status: "completed",
+      exitCode: 0,
+      interrupted: false,
+    });
+    const perf = {
+      detail: {
+        kind: "command",
+        command: { status: "timed_out", exitCode: 124, timedOut: true },
+      },
+    };
+    const bash = harness();
+    bash.apply(SessionEventType.ToolCallResult, {
+      toolCallId: "bash-1",
+      result: { success: true, content, perf },
+      duration: 1,
+    });
+    expect(bash.row().output).toEqual({
+      text: content,
+      bashExecution: {
+        status: "timed_out",
+        exitCode: 124,
+        timedOut: true,
+        interrupted: true,
+      },
+    });
+
+    const read = harness("Read");
+    read.apply(SessionEventType.ToolCallResult, {
+      toolCallId: "bash-1",
+      result: { success: true, content, perf },
+      duration: 1,
+    });
+    expect(read.row().output).toEqual({ text: content });
+  });
+
+  it.each([
+    {
+      name: "cancelled",
+      bashExecution: {
+        status: "cancelled",
+        exitCode: 130,
+        interrupted: true,
+        cancelled: true,
+      },
+    },
+    {
+      name: "backgrounded",
+      bashExecution: {
+        status: "backgrounded",
+        interrupted: false,
+        backgroundTaskId: "bash-background-1",
+      },
+    },
+  ])("preserves native $name execution metadata", ({ bashExecution }) => {
+    const h = harness();
+    const content = `result for ${bashExecution.status}`;
+    h.apply(SessionEventType.ToolCallResult, {
+      toolCallId: "bash-1",
+      result: { success: true, content, bashExecution },
+      duration: 1,
+    });
+    expect(h.row().output).toEqual({ text: content, bashExecution });
   });
 });

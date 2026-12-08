@@ -4,6 +4,7 @@
 // Reference: shell tool input / output shape
 
 import { z } from "zod";
+import { bashExecutionSchema } from "@zcode/shared";
 import { ToolCallId, TraceId } from "../interfaces/shared.js";
 import { toToolJsonSchema } from "./json-schema.js";
 import { ToolExecutionTelemetrySchema } from "./performance.js";
@@ -246,21 +247,12 @@ export const BashOutputSchema = z
   .object({
     stdout: z.string(),
     stderr: z.string(),
-    status: z
-      .enum(["completed", "failed", "timed_out", "cancelled", "spawn_error", "backgrounded"])
-      .optional(),
-    exitCode: z.number().int().optional(),
+    ...bashExecutionSchema.shape,
     signal: z.string().optional(),
-    timedOut: z.boolean().optional(),
-    cancelled: z.boolean().optional(),
-    stdoutTruncated: z.boolean().optional(),
-    stderrTruncated: z.boolean().optional(),
     stdoutBytes: z.number().int().nonnegative().optional(),
     stderrBytes: z.number().int().nonnegative().optional(),
     rawOutputPath: z.string().optional(),
-    interrupted: z.boolean(),
     isImage: z.boolean().optional(),
-    backgroundTaskId: z.string().optional(),
     backgroundedByUser: z.boolean().optional(),
     assistantAutoBackgrounded: z.boolean().optional(),
     // 输入 timeout 允许小数，这里原样记录；修复原因：带 .int() 时小数 timeout 超时转后台会被判为工具失败。

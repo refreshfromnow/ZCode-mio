@@ -65,7 +65,11 @@ export function useExecutionCoverageMindmap({
 
   const rows = snapshot?.rows.window;
   const plan = snapshot?.plan;
-  const projection = useMemo(() => coverageFromProjection(rows ?? [], plan), [rows, plan]);
+  const goal = snapshot?.goal;
+  const projection = useMemo(
+    () => coverageFromProjection(rows ?? [], plan, goal),
+    [rows, plan, goal],
+  );
   return {
     ...projection,
     status:

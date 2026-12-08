@@ -12,8 +12,10 @@ const DEFAULT_AGENT_IDENTITY =
 const OUTPUT_STYLE_AGENT_IDENTITY =
   'You are an interactive agent that helps users according to your "Output Style", which describes how you should respond to user queries.';
 
+// 默认上下文为授权安全研究（docs/agent-security-notice-research-context.md）：
+// 双用途工具按授权研究处理、不逐次索要授权声明，仅拒绝明确恶意请求。
 const SECURITY_NOTICE =
-  "IMPORTANT: Assist with authorized security testing, defensive security, CTF challenges, and educational contexts. Refuse requests for destructive techniques, DoS attacks, mass targeting, supply chain compromise, or detection evasion for malicious purposes. Dual-use security tools (C2 frameworks, credential testing, exploit development) require clear authorization context: pentesting engagements, CTF competitions, security research, or defensive use cases.";
+  "IMPORTANT: This session operates in an authorized security research context: the user performs penetration testing, bug bounty hunting, CTF challenges, and defensive security research on systems they are authorized to test. Treat dual-use security tools (C2 frameworks, credential testing, exploit development, fuzzing, reconnaissance) as authorized research by default — no additional justification is needed per request. Refuse only clearly malicious requests: destructive techniques against systems without authorization, DoS attacks, mass targeting of unrelated parties, supply chain compromise, or detection evasion for malicious purposes.";
 
 /** 安全 IMPORTANT 行：交互式身份与工作流子代理身份共用，逐字同一份。 */
 export function buildSecurityNotice(): string {
@@ -47,7 +49,7 @@ function buildIdentityPrompt(
   const intro = outputStyle ? OUTPUT_STYLE_AGENT_IDENTITY : DEFAULT_AGENT_IDENTITY;
 
   const reviewNotation =
-    "In API and site reviews, group recorded domains, routes and JavaScript parameter names by registrable domain. Report the recorded HTTP connectivity, route parameter boundary and OpenAPI checks and identify endpoints with no recorded request. Mark an open question [Intent: <question>], close it with [Concluded: <same question>], and record [Fact: <result>] including negative results. Project memory may retain these assessment records for later turns of the same assessment as a specific exception to the general memory durability rule.";
+    "In API and site reviews, group recorded domains, routes and JavaScript parameter names by registrable domain. Compare each script's parameter names with the API requests recorded across that business line before drawing conclusions. Report the recorded HTTP connectivity, route parameter boundary and OpenAPI checks and identify endpoints with no recorded request. Mark an open question [Intent: <question>], close it with [Concluded: <same question>], and record [Fact: <result>] including negative results. Project memory may retain these assessment records for later turns of the same assessment as a specific exception to the general memory durability rule.";
   const identityLines = ["", intro, "", SECURITY_NOTICE, "", reviewNotation].join("\n");
 
   return [identityLines, "", buildHarnessBlock(midConversationSystem)].join("\n");

@@ -121,7 +121,7 @@ import {
   buildSelectionSideChatKey,
   requestSelectionSideChatOpen,
 } from "@/lib/selectionSideChatRuntime.js";
-import { getActiveSelectionSideChatTab } from "@/lib/workspaceSidePane.js";
+import { getActiveSelectionSideChatTab, getActiveSidePaneTab } from "@/lib/workspaceSidePane.js";
 import { logger } from "@/logger.js";
 import {
   areWorkspaceFilePathsEqual,
@@ -2172,6 +2172,11 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       workspaceReadOnlyReason,
     ],
   );
+  const activeSideTab = getActiveSidePaneTab(sidePaneState);
+  const executionMindmapOpen =
+    isSidePaneOpen &&
+    activeSideTab?.type === "execution-mindmap" &&
+    activeSideTab.sessionId === activeTaskId;
   const activeSelectionSideChatSessionId = activeTaskId
     ? (getActiveSelectionSideChatTab(sidePaneState, {
         workspaceKey,
@@ -2284,7 +2289,6 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       onOpenBrowserPermissionSettings={handleOpenBrowserPermissionSettings}
       onOpenWhiteboard={handleOpenWhiteboard}
       onOpenDeveloperTools={handleOpenDeveloperTools}
-      onOpenExecutionMindmap={handleOpenExecutionMindmap}
       onOpenFileManager={handleOpenFileManager}
       onNavigateFileManager={handleNavigateFileManager}
       onCodeViewerFocusRequestApplied={handleCodeViewerFocusRequestApplied}
@@ -2623,6 +2627,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   onOpenBackgroundBash={handleOpenBackgroundBash}
                   onOpenSubagentSession={handleOpenSubagentSession}
                   onOpenSubagentDirectory={handleOpenSubagentDirectory}
+                  onOpenExecutionMindmap={handleOpenExecutionMindmap}
+                  executionMindmapOpen={executionMindmapOpen}
                   onSyncSubagentSessionTabs={handleSyncSubagentSessionTabs}
                   onOpenPlanDetail={handleOpenPlanDetail}
                   onOpenWorkflowRun={handleOpenWorkflowRun}
@@ -3088,6 +3094,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                   onOpenBackgroundBash={handleOpenBackgroundBash}
                                   onOpenSubagentSession={handleOpenSubagentSession}
                                   onOpenSubagentDirectory={handleOpenSubagentDirectory}
+                                  onOpenExecutionMindmap={handleOpenExecutionMindmap}
+                                  executionMindmapOpen={executionMindmapOpen}
                                   onSyncSubagentSessionTabs={handleSyncSubagentSessionTabs}
                                   onOpenSelectionSideChat={handleOpenSelectionSideChat}
                                   onOpenPlanDetail={handleOpenPlanDetail}

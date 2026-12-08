@@ -14,6 +14,7 @@ import {
 import {
   toolCallGetWorkflowRunDisplaySchema,
   type CommandEnvelope,
+  type ToolCallRow,
 } from "@zcode/shared/zcode-protocol-v4";
 import { ProductProjection } from "../src/zcode-protocol-v4/index.js";
 import { inputIntentMetadata } from "../src/zcode-protocol-v4/commands/input-intent.js";
@@ -4073,4 +4074,81 @@ it("cold canonical input retains Gen UI context for edit/retry while rows expose
     genUiContext,
   });
   expect(JSON.stringify(projection.getSnapshot().rows)).not.toContain("FROZEN_CONTEXT");
+});
+
+describe("Bash execution metadata transcript hydration", () => {
+  it("restores structured execution, formatted content, and display into live and cold snapshots", () => {
+    const content = JSON.stringify({
+      stdout: "the command printed JSON",
+      stderr: "",
+      status: "completed",
+      exitCode: 0,
+      interrupted: false,
+    });
+    const bashExecution = {
+      status: "failed",
+      exitCode: 23,
+      interrupted: false,
+      stdoutTruncated: true,
+      stderrTruncated: false,
+    } as const;
+    const display = {
+      kind: "bash_output",
+      output: "bounded stdout\nbounded stderr",
+      truncated: true,
+      outputPath: "/tmp/bash-full.output",
+    } as const;
+    const messages = [
+      userMessage("u-bash-execution", "run command", 1000),
+      assistantMessageWithParts(
+        "a-bash-execution",
+        "u-bash-execution",
+        [
+          {
+            id: "part-bash-execution" as never,
+            sessionID: "s1" as never,
+            messageID: "a-bash-execution" as never,
+            type: "tool",
+            callID: "call-bash-execution",
+            tool: "Bash",
+            state: {
+              status: "completed",
+              input: { command: "emit-json" },
+              output: content,
+              title: "Bash",
+              metadata: { schemaVersion: 1, bashExecution, display },
+              time: { start: 1001, end: 1002 },
+            },
+          },
+        ],
+        1001,
+      ),
+    ];
+
+    const events = synthesizeEventsFromMessages(messages, { sessionId: "s1" });
+    const resultEvent = events.find((event) => event.type === SessionEventType.ToolCallResult);
+    expect(resultEvent?.payload).toMatchObject({
+      result: { success: true, content, bashExecution, display },
+    });
+
+    const live = new ProductProjection("s1", "epoch-live-bash-execution");
+    for (const event of events) live.applyEvent(event);
+    const liveRow = live
+      .getSnapshot()
+      .rows.window.find((row) => row.kind === "toolCall") as ToolCallRow;
+    expect(liveRow).toMatchObject({
+      status: "success",
+      output: { text: content, bashExecution, display },
+    });
+
+    const cold = new ProductProjection("s1", "epoch-cold-bash-execution");
+    cold.beginHydrationReplay();
+    for (const event of events) cold.applyHydrationEvent(event);
+    cold.completeHydrationReplay();
+    const coldRow = cold
+      .getSnapshot()
+      .rows.window.find((row) => row.kind === "toolCall") as ToolCallRow;
+    expect(coldRow.output).toEqual(liveRow.output);
+    expect(coldRow.status).toBe("success");
+  });
 });

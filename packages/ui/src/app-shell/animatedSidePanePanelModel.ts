@@ -6,7 +6,6 @@ export const SITES_PLUGIN_ID = "zcode-site@zcode-plugins-official";
 export type OpenTabLauncherItemId =
   | "sites"
   | "selection-side-conversation"
-  | "execution-mindmap"
   | "files"
   | "review"
   | "terminal"
@@ -17,14 +16,12 @@ export function resolveOpenTabLauncherItemIds({
   developerToolsEnabled,
   hasReviewTab,
   canOpenSelectionSideConversation = false,
-  canOpenExecutionMindmap = false,
   canOpenSites = false,
   supportsEmbeddedBrowser = true,
 }: {
   developerToolsEnabled: boolean;
   hasReviewTab: boolean;
   canOpenSelectionSideConversation?: boolean;
-  canOpenExecutionMindmap?: boolean;
   canOpenSites?: boolean;
   supportsEmbeddedBrowser?: boolean;
 }): OpenTabLauncherItemId[] {
@@ -52,8 +49,6 @@ export function resolveOpenTabLauncherItemIds({
   if (developerToolsEnabled) {
     itemIds.push("developer-tools");
   }
-
-  if (canOpenExecutionMindmap) itemIds.push("execution-mindmap");
 
   return itemIds;
 }

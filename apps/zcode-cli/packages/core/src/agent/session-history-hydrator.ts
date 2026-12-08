@@ -22,6 +22,8 @@ import { runtimeInputMetadata } from "./runtime-input-presentation.js";
 
 import {
   STREAM_RECOVERY_DISCARDED_ERROR_NAME,
+  bashResultForHistory,
+  parseCompletedToolPartMetadata,
   hasOrderedAssistantBlocks,
   isBrowserTurnScreenshotPart,
   modelMessageContentToText,
@@ -424,6 +426,9 @@ async function addToolResultsFromParts(
         content,
         part.state.metadata?.providerIsError === true,
         modelCallWrapper,
+        toolName === "Bash"
+          ? bashResultForHistory(parseCompletedToolPartMetadata(part.state.metadata))
+          : undefined,
       );
       continue;
     }

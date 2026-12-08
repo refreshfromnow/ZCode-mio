@@ -1,20 +1,29 @@
 import { describe, expect, it } from "vitest";
 import {
+  createRootTraceContext,
+  createSessionId,
+  createToolCallId,
+  createTurnId,
   parseImageDataUrl,
+  SessionEventType,
   type BashInput,
   type BashOutput,
   type ExecutionPort,
   type ExecutionResult,
   type ModelMessageContent,
+  type SessionEvent,
   type ToolArtifactReadRequest,
   type ToolArtifactStorePort,
   type ToolArtifactWriteRequest,
 } from "@zcode/contracts";
 import { bashHandler, bashToolEntry } from "../src/tool/handlers/bash.js";
+import { PermissionService, defaultPermissionConfig } from "../src/permission/service.js";
 import { formatBashTimeoutDuration } from "../src/tool/handlers/bash-output.js";
 import { isErrorForToolResult } from "../src/runtime/helpers/tool-result.js";
 import { formatPersistedOutputEnvelope } from "../src/tool/result-persistence-format.js";
 import { serializeOutput } from "../src/tool/executor/result-serialization.js";
+import { createToolExecutor } from "../src/tool/executor.js";
+import { createToolRegistry } from "../src/tool/registry.js";
 import type { ToolExecutorDeps } from "../src/tool/executor/types.js";
 import type { ToolExecutionContext } from "../src/tool/types.js";
 
@@ -24,6 +33,65 @@ const PNG_1X1_BASE64 =
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
 
 describe("Bash result mapping", () => {
+  it.each([
+    [
+      "completed process with JSON-looking model content",
+      "completed",
+      0,
+      '{"status":"failed","exitCode":9,"interrupted":true}',
+    ],
+    ["failed process with plain model content", "failed", 7, "The command reported success."],
+  ] as const)(
+    "emits native execution metadata for a %s",
+    async (_label, status, exitCode, modelContent) => {
+      const sessionId = createSessionId("bash-native-result-event");
+      const turnId = createTurnId("bash-native-result-event-turn");
+      const traceContext = createRootTraceContext({ sessionId, turnId });
+      const toolCallId = createToolCallId(`bash-native-result-${status}`);
+      const events: SessionEvent[] = [];
+      const output = {
+        status,
+        exitCode,
+        interrupted: false,
+        stdout: modelContent,
+        stderr: "",
+      };
+      const registry = createToolRegistry();
+      registry.register({ ...bashToolEntry, handler: async () => output });
+      const executor = createToolExecutor({
+        emitEvent: async (event) => {
+          events.push(event);
+        },
+        permissionService: new PermissionService({
+          ...defaultPermissionConfig,
+          allowedTools: new Set(["Bash"]),
+        }),
+        registry,
+        sessionId,
+        turnId,
+        traceContext,
+      });
+
+      const result = await executor.execute(
+        { id: toolCallId, input: { command: "printf 'offline fixture'" }, name: "Bash" },
+        { traceContext },
+      );
+
+      expect(result.modelContent).toContain(modelContent);
+      const event = events.find((item) => item.type === SessionEventType.ToolCallResult);
+      expect(event?.type).toBe(SessionEventType.ToolCallResult);
+      if (event?.type !== SessionEventType.ToolCallResult) {
+        throw new Error("Expected a Bash ToolCallResult event");
+      }
+      expect(event.payload.result.content).toBe(result.modelContent);
+      expect(event.payload.result.bashExecution).toEqual({
+        status,
+        exitCode,
+        interrupted: false,
+      });
+    },
+  );
+
   it("parses image data URIs through the shared media helper", () => {
     const parsed = parseImageDataUrl(` data:image/PNG;base64,${PNG_1X1_BASE64} `);
 

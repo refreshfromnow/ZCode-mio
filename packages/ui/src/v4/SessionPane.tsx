@@ -460,6 +460,8 @@ export interface SessionPaneProps {
   onOpenBackgroundBash?: (request: OpenBackgroundBashSideTabRequest) => void;
   onOpenSubagentSession?: (request: OpenScopedSubagentSideTabRequest) => void;
   onOpenSubagentDirectory?: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
+  onOpenExecutionMindmap?: () => void;
+  executionMindmapOpen?: boolean;
   onSyncSubagentSessionTabs?: (request: SyncSubagentSessionTabsRequest) => void;
   onOpenSelectionSideChat?: (request: OpenSelectionSideChatRequest) => void;
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
@@ -688,6 +690,8 @@ export function SessionPane({
   onOpenSubagentSession,
   onOpenBackgroundBash,
   onOpenSubagentDirectory,
+  onOpenExecutionMindmap,
+  executionMindmapOpen,
   onSyncSubagentSessionTabs,
   onOpenSelectionSideChat,
   onOpenPlanDetail,
@@ -6326,6 +6330,8 @@ export function SessionPane({
       onStopSubagent={readOnly || runtimeOffline ? undefined : handleStopSubagent}
       timersPaused={runtimeOffline}
       pendingSubagentStops={panelPendingSubagentStops}
+      onOpenExecutionMindmap={onOpenExecutionMindmap}
+      executionMindmapOpen={executionMindmapOpen}
       onOpenSubagentSession={onOpenSubagentSession ? handleOpenSubagentSession : undefined}
       onOpenSubagentDirectory={
         onOpenSubagentDirectory && !compactForRemoteControl

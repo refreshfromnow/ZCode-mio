@@ -1,4 +1,5 @@
 import type { ExecutionOutputPreview } from "../interfaces/execution.port.js";
+import type { BashExecution } from "@zcode/shared";
 import type { RuntimeInputPresentation } from "../interfaces/runtime-input-presentation.js";
 /* eslint-disable max-lines -- session event 契约集中在单文件导出，避免 app/agent 协议类型分散后漂移。 */
 // ============================================================
@@ -1248,6 +1249,7 @@ export interface ToolCallPayload {
 export interface ToolResultPayload {
   success: boolean;
   content: string;
+  bashExecution?: BashExecution;
   display?: ToolResultDisplayPayload;
   perf?: import("../tools/performance.js").ToolExecutionTelemetry;
   error?: ErrorPayload;

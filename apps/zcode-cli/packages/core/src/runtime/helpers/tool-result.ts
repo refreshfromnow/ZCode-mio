@@ -1,4 +1,4 @@
-import type { ModelCallWrapper } from "@zcode/contracts";
+import { bashResultForHistory, type ModelCallWrapper } from "@zcode/contracts";
 import { modelMessageContentToText } from "../deps.js";
 import { isToolOutputError } from "../../tool/executor/errors.js";
 import {
@@ -100,6 +100,7 @@ export function toolBatchModelEntries(
       modelContentForToolResult(result),
       isErrorForToolResult(result),
       options.modelCallWrapperOf?.(result.toolCallId),
+      result.toolName === "Bash" ? bashResultForHistory(result) : undefined,
     ),
   );
   const hookContexts = results.flatMap((result) =>

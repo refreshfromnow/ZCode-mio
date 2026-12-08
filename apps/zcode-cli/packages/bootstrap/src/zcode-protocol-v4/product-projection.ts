@@ -3871,7 +3871,7 @@ export class ProductProjection {
       status: success ? "success" : "error",
       // 终态清除运行中进度（R7）。
       progress: undefined,
-      output: buildToolOutput(payload.result, toolCallId),
+      output: buildToolOutput(payload.result, toolCallId, row.toolName),
       ...(display ? { display } : {}),
       endedAt: this.ms(event),
     };
