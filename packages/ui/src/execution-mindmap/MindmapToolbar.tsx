@@ -10,13 +10,15 @@ import {
 import { Button } from "@/components/ui/button.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import type { ExecutionMindmapState } from "./contract.js";
-import { message, statKeys } from "./tree.js";
+import { assetViews, message, statKeys, type AssetView } from "./tree.js";
 import type { MapViewport } from "./useMapViewport.js";
 
 interface ToolbarProps {
   intl: IntlInstance;
   data: ExecutionMindmapState;
   stats: Record<(typeof statKeys)[number], number>;
+  view: AssetView;
+  setView(value: AssetView): void;
   query: string;
   setQuery(value: string): void;
   expand(): void;
@@ -28,6 +30,8 @@ export function MindmapToolbar({
   intl,
   data,
   stats,
+  view,
+  setView,
   query,
   setQuery,
   expand,
@@ -72,10 +76,14 @@ export function MindmapToolbar({
           </Button>
         )}
       </div>
-      <dl className="flex flex-wrap items-center gap-1 @min-[70rem]/mindmap:flex-1">
+      <dl
+        data-testid="execution-mindmap-stats"
+        className="flex flex-wrap items-center gap-1 @min-[70rem]/mindmap:flex-1"
+      >
         {statKeys.map((key) => (
           <div
             key={key}
+            data-stat={key}
             className={
               "flex items-baseline gap-1.5 rounded-full border border-border px-2 py-0.5 text-ui-caption " +
               (key === "gaps" && stats.gaps
@@ -89,6 +97,29 @@ export function MindmapToolbar({
         ))}
       </dl>
       <div className="flex flex-wrap items-center gap-1">
+        <div
+          role="group"
+          aria-label={t("filter.label")}
+          className="inline-flex rounded-md border border-border p-0.5"
+        >
+          {assetViews.map((option) => (
+            <button
+              key={option}
+              type="button"
+              data-testid={"execution-mindmap-filter-" + option}
+              aria-pressed={view === option}
+              onClick={() => setView(option)}
+              className={
+                "rounded px-2 py-1 text-ui-caption " +
+                (view === option
+                  ? "bg-selected font-semibold text-foreground"
+                  : "text-foreground-subtle hover:bg-hover")
+              }
+            >
+              {t("filter." + option)}
+            </button>
+          ))}
+        </div>
         <label className="flex min-w-28 flex-1 items-center gap-1.5 rounded-md border border-border bg-background px-2 focus-within:border-ring">
           <Search aria-hidden className="size-3.5 shrink-0 text-foreground-subtle" />
           <input

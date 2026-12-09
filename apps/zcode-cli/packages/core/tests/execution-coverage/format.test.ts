@@ -228,6 +228,77 @@ describe("execution coverage formatting", () => {
     expect(text).not.toContain("<beta>");
   });
 
+  it("keeps annotations, native todos and HTTP facts safe in the report before rendering", () => {
+    const report = analyzeExecutionCoverage(
+      {
+        request: "Review API coverage for https://api.example.test.",
+        messages: [
+          {
+            role: "assistant",
+            text: [
+              "[Fact: Received a response. Cookie: private-cookie]",
+              '[Intent: Review filter="private text" on https://user:private-login@api.example.test/items/private-path-id?key=private-query; GET api.example.test/items/private-schemeless; /items/private-relative; access_token: private-key]',
+            ].join("\n"),
+          },
+        ],
+        todos: [{ content: "核对响应正文：private-body", status: "pending" }],
+        toolCalls: [
+          {
+            toolCallId: "schema",
+            toolName: "WebFetch",
+            input: { url: "https://api.example.test/openapi.json" },
+            output: {
+              status: 200,
+              body: {
+                openapi: "3.0.0",
+                paths: { "/items/{id}": { get: {} } },
+              },
+            },
+            status: "completed",
+          },
+          {
+            toolCallId: "item",
+            toolName: "WebFetch",
+            input: { url: "https://api.example.test/items/private-path-id" },
+            output: {
+              status: 403,
+              headers: { Authorization: "Bearer private-auth" },
+              body: { credential: "https://api.example.test/private-response-url" },
+            },
+            status: "completed",
+          },
+        ],
+      },
+      "transcript",
+    );
+
+    expect(report.facts).toContain("GET api.example.test/items/{id} -> HTTP 403");
+    expect(report.openIntents).toHaveLength(2);
+    expect(JSON.stringify(report)).toContain("api.example.test/items/{id}");
+    expect(JSON.stringify(report)).toContain("/items/{id}");
+
+    const reportText = JSON.stringify(report);
+    const rendered = coverageGapText(report);
+    for (const value of [
+      "private-cookie",
+      "private-login",
+      "private text",
+      "private-path-id",
+      "private-query",
+      "private-schemeless",
+      "private-relative",
+      "private-key",
+      "private-body",
+      "private-auth",
+      "private-response-url",
+    ]) {
+      expect(reportText).not.toContain(value);
+      expect(rendered).not.toContain(value);
+    }
+    expect(rendered).toContain("api.example.test/items/{id}");
+    expect(rendered).toContain("/items/{id}");
+  });
+
   it("ranks explicitly targeted domains before alphabetically earlier uncovered domains", () => {
     const report: ExecutionCoverage = {
       targetHostnames: ["zebra.example.test"],
@@ -276,5 +347,62 @@ describe("execution coverage formatting", () => {
     expect(text.indexOf("zebra.example.test (unverified")).toBeLessThan(
       text.indexOf("alpha.example.test (unverified"),
     );
+  });
+
+  it("redacts asset-shaped secrets from passive JavaScript and facts", () => {
+    const fakeValues = {
+      secretKey: "https://assets.example.test/private/secret-key-fake-01",
+      accessKey: "https://assets.example.test/private/access-key-fake-02",
+      queryValue: "https://assets.example.test/private/query-value-fake-03",
+      headerValue: "https://assets.example.test/private/header-value-fake-04",
+      factValue: "https://assets.example.test/private/fact-value-fake-05",
+    };
+    const scriptBody = [
+      `const config = { nested: [{ secretKey: { value: "${fakeValues.secretKey}" }, accessKey: ["${fakeValues.accessKey}"] }] };`,
+      'const url = new URL("/v1/items", location.origin);',
+      `url.searchParams.set("pageToken", "${fakeValues.queryValue}");`,
+      'const headers = new Headers();',
+      `headers.set("Authorization", "${fakeValues.headerValue}");`,
+    ].join("\n");
+    const report = analyzeExecutionCoverage({
+      request: "Review API coverage for https://api.example.test.",
+      messages: [
+        {
+          role: "assistant",
+          text: `[Fact: appKey: { value: ${fakeValues.factValue} }]`,
+        },
+      ],
+      toolCalls: [
+        {
+          toolCallId: "target-api",
+          toolName: "WebFetch",
+          input: { url: "https://api.example.test/v1/items" },
+          output: { statusCode: 200 },
+          status: "completed",
+        },
+        {
+          toolCallId: "passive-script",
+          toolName: "WebFetch",
+          input: { url: "https://assets.example.test/assets/app.js" },
+          output: { statusCode: 200, body: scriptBody },
+          status: "completed",
+        },
+      ],
+    });
+    const script = report.businessLines
+      .flatMap((line) => line.domains)
+      .find((domain) => domain.hostname === "assets.example.test")
+      ?.scripts.find((item) => item.path === "/assets/app.js");
+    expect(script?.parameters).toContain("pageToken");
+
+    const reportText = JSON.stringify(report);
+    const rendered = coverageGapText(report);
+    for (const value of Object.values(fakeValues)) {
+      const path = new URL(value).pathname;
+      expect(reportText).not.toContain(value);
+      expect(rendered).not.toContain(value);
+      expect(reportText).not.toContain(path);
+      expect(rendered).not.toContain(path);
+    }
   });
 });

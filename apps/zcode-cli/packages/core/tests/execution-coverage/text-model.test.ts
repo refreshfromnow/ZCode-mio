@@ -331,18 +331,20 @@ describe("textOnlyCoverageModel", () => {
     const coveragePrompt = JSON.stringify(coverageRequest.messages);
     expect(coverageRequest.tools).toEqual([]);
     expect(coveragePrompt).toContain("Coverage gaps in the supplied records:");
+    expect(coveragePrompt).toContain("only for the user's target hosts");
     expect(coveragePrompt).toContain(
-      "For each registrable domain (business line), verify that HTTP connectivity, route parameter boundary, OpenAPI document checks, all discovered endpoints, and cross-combined JavaScript parameter names have matching completed request records",
+      "Other same-business-line hosts are passive intelligence sources only",
     );
+    expect(coveragePrompt).toContain("Never direct testing of a passive host in nextAction");
     expect(coveragePrompt).toContain(
       "For a report-only goal, explicitly listed unknowns are acceptable",
     );
     expect(coveragePrompt).toContain(
       "negative [Fact: ...] backed by recorded tool output",
     );
-    expect(coveragePrompt).toContain("return passed: false");
+    expect(coveragePrompt).toContain("Pass only if");
     expect(coveragePrompt).toContain(
-      "specify the highest-priority uncovered business line, endpoint, check, or JS parameter combination to test next in nextAction",
+      "If a target requirement remains unresolved",
     );
     expect(coveragePrompt).toContain("api.example.co.uk");
     expect(coveragePrompt).toContain("www.example.co.uk");

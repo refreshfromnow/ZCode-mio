@@ -1,5 +1,6 @@
 import {
   analyzeExecutionCoverage,
+  displayCoverageUrl,
   executionCoverageTargets,
   goalCoverageTargets,
   isExecutionCoverageGoal,
@@ -39,15 +40,16 @@ export function coverageFromProjection(
 ): MindmapProjection {
   const messages: { role: "user" | "assistant"; text: string }[] = [];
   const toolCalls: CoverageToolCall[] = [];
-  const targets = new Set<string>();
   const goalUrls = goal ? goalCoverageTargets(goal.objective) : [];
+  const targetLabel = (url: URL) => displayCoverageUrl(url);
+  const targets = new Set(goalUrls.map(targetLabel));
   const inferFromHistory = goal && !goalUrls.length && isExecutionCoverageGoal(goal.objective);
   for (const row of rows) {
     if (row.kind === "userInput" && row.origin === "realUser") {
       const text = row.text.slice(0, row.epilogueStart);
       messages.push({ role: "user", text });
       const urls = inferFromHistory ? goalCoverageTargets(text) : executionCoverageTargets(text);
-      for (const url of urls) targets.add(url.origin + url.pathname);
+      for (const url of urls) targets.add(targetLabel(url));
     } else if (row.kind === "assistantText") {
       messages.push({ role: "assistant", text: row.text });
     } else if (row.kind === "toolCall") {
@@ -73,23 +75,30 @@ export function coverageFromProjection(
   }
   // 原用户消息保留请求方法和路径。传递显式来源可让共享分析器把相对路径归入用户指定的站点。
   const userOrigins = new Set([...targets].map((target) => new URL(target).origin));
-  const report = analyzeExecutionCoverage({
-    request: userOrigins.size ? "Review API coverage for " + [...userOrigins].join(" ") : "",
-    goalObjective: goal?.objective,
-    messages,
-    toolCalls,
-    todos: plan?.items.map(({ content, status }) => ({
-      content,
-      status: status === "inProgress" ? "in_progress" : status,
-    })),
-  });
-  for (const url of goalUrls) targets.add(url.origin + url.pathname);
-  if (inferFromHistory) {
-    const explicitHosts = new Set([...targets].map((target) => new URL(target).hostname));
-    for (const line of report.businessLines) {
-      if (!line.domains.some(({ hostname }) => explicitHosts.has(hostname)))
-        targets.add(line.rootDomain);
-    }
-  }
-  return { report, targets: [...targets] };
+  const report = analyzeExecutionCoverage(
+    {
+      request: userOrigins.size ? "Review API coverage for " + [...userOrigins].join(" ") : "",
+      goalObjective: goal?.objective,
+      messages,
+      toolCalls,
+      todos: plan?.items.map(({ content, status }) => ({
+        content,
+        status: status === "inProgress" ? "in_progress" : status,
+      })),
+    },
+    "transcript",
+  );
+  if (inferFromHistory && !targets.size)
+    for (const line of report.businessLines) targets.add(line.rootDomain);
+  const domains = report.businessLines.flatMap((line) => line.domains);
+  return {
+    report,
+    targets: [
+      ...new Set(
+        [...targets].map((target) =>
+          target.includes("://") ? displayCoverageUrl(new URL(target), domains) : target,
+        ),
+      ),
+    ],
+  };
 }

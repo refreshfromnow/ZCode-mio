@@ -5,6 +5,7 @@ import {
   createPartId,
   createRootTraceContext,
   createSessionId,
+  type SessionGoal,
   type ToolResultDisplayPayload,
 } from "@zcode/contracts";
 import { createRuntimeToolResultEntry } from "../../src/agent/message-history.js";
@@ -150,6 +151,93 @@ describe("native Bash records in execution coverage", () => {
         expect.objectContaining({ path: "/v1/live-last", tested: true }),
       ]),
     );
+  });
+
+  it("uses the unified transcript view for active /goal coverage reads so Python and Bash probes match the UI mindmap", async () => {
+    const sessionId = createSessionId("coverage-active-goal-transcript-parity");
+    const store = createRecordingMessageStore();
+    const goal = {
+      sessionID: sessionId,
+      targetID: "coverage-active-goal-transcript-parity",
+      objective: "/goal Review API coverage for https://goal.example.test.",
+      summaryTitle: null,
+      status: "active",
+      tokenBudget: null,
+      tokensUsed: 0,
+      timeUsedSeconds: 0,
+      time: { created: 1, updated: 1 },
+    } satisfies SessionGoal;
+    Object.assign(store, {
+      async readTarget() {
+        return goal;
+      },
+    });
+    const runtime = createTestAgentRuntime(
+      sessionId,
+      {},
+      {
+        eventStore: createTestSessionEventStore(),
+        sessionStore: store as never,
+      },
+    );
+
+    await saveBashRecord(store, sessionId, {
+      name: "goal-python-probe",
+      command: [
+        "python3 - <<'PY'",
+        "import requests, urllib3",
+        "urllib3.disable_warnings()",
+        'for p in ["/v1/health", "/openapi.json"]:',
+        '    r = requests.get("https://goal.example.test" + p, verify=False)',
+        "    print(p, r.status_code)",
+        "PY",
+      ].join("\n"),
+      modelContent: "/v1/health 200\n/openapi.json 404\n",
+      stdout: "/v1/health 200\n/openapi.json 404\n",
+      execution: {
+        status: "completed",
+        exitCode: 0,
+        interrupted: false,
+      },
+    });
+    await saveBashRecord(store, sessionId, {
+      name: "goal-bash-loop-probe",
+      command: [
+        'BASE="https://goal.example.test"',
+        "for route in /v1/rate-limited; do",
+        '  curl -sS -o /dev/null -w "$route %{http_code}\\n" "$BASE$route"',
+        "done",
+      ].join("\n"),
+      modelContent: "/v1/rate-limited 429\n",
+      stdout: "/v1/rate-limited 429\n",
+      execution: {
+        status: "completed",
+        exitCode: 0,
+        interrupted: false,
+      },
+    });
+
+    const report = await readExecutionCoverage(
+      runtime as never,
+      goal.objective,
+      createRootTraceContext({ sessionId }),
+      goal,
+    );
+
+    expect(report).toBeDefined();
+    expect(report?.businessLines[0]?.domains[0]).toMatchObject({
+      hostname: "goal.example.test",
+      checks: { http: true, openApi: true, parameterBoundary: false },
+    });
+    expect(report?.businessLines[0]?.domains[0]?.endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "/v1/health", tested: true }),
+        expect.objectContaining({ path: "/openapi.json", tested: true }),
+        expect.objectContaining({ path: "/v1/rate-limited", tested: true }),
+      ]),
+    );
+    expect(report?.facts).toContain("GET goal.example.test/openapi.json -> HTTP 404");
+    expect(report?.facts).toContain("GET goal.example.test/v1/rate-limited -> HTTP 429");
   });
 });
 

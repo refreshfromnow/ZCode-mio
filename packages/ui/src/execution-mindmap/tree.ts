@@ -2,15 +2,19 @@ import type { DomainCoverage, EndpointCoverage } from "@zcode/shared/execution-c
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import type { MindmapProjection } from "./contract.js";
 
-export type Section = "targets" | "domains" | "covered" | "intents" | "facts" | "gaps";
+export type Section = "domains" | "intel" | "intents" | "facts";
+export const assetViews = ["all", "gaps", "covered"] as const;
+export type AssetView = (typeof assetViews)[number];
 export type NodeKind =
   | "root"
   | Section
   | "business"
   | "domain"
+  | "intel-domain"
   | "endpoint"
   | "script"
   | "parameter"
+  | "clue"
   | "item";
 
 export interface MapNode {
@@ -25,7 +29,15 @@ export interface MapNode {
 }
 
 export const checks = ["http", "parameterBoundary", "openApi"] as const;
-export const statKeys = ["targets", "domains", "endpoints", "gaps", "intents", "facts"] as const;
+export const statKeys = [
+  "targets",
+  "domains",
+  "endpoints",
+  "gaps",
+  "intel",
+  "intents",
+  "facts",
+] as const;
 
 export function message(intl: IntlInstance, key: string, values?: Record<string, string | number>) {
   return intl.formatMessage({ id: "executionMindmap." + key }, values);
@@ -50,16 +62,59 @@ function endpointNode(parent: string, endpoint: EndpointCoverage, intl: IntlInst
   };
 }
 
+export function orderedEndpoints(domain: DomainCoverage) {
+  return domain.endpoints.toSorted((a, b) => Number(a.tested) - Number(b.tested));
+}
+
+function intelDomainNode(domain: DomainCoverage, intl: IntlInstance): MapNode {
+  const id = nodeId("intel", domain.hostname);
+  return {
+    id,
+    kind: "intel-domain",
+    label: domain.hostname,
+    domain,
+    subtitle: message(intl, "scriptCount", { count: domain.scripts.length }),
+    children: domain.scripts.map((script) => {
+      const scriptId = nodeId(id, script.path);
+      return {
+        id: scriptId,
+        kind: "script",
+        label: script.path,
+        children: [
+          ...script.parameters.map(
+            (label): MapNode => ({
+              id: nodeId(scriptId + "/params", label),
+              kind: "parameter",
+              label,
+              subtitle: message(intl, "intelParameters"),
+            }),
+          ),
+          ...(script.intelClues ?? []).map(
+            (label): MapNode => ({
+              id: nodeId(scriptId + "/keys", label),
+              kind: "clue",
+              label,
+              subtitle: message(intl, "intelKeys"),
+            }),
+          ),
+        ],
+      };
+    }),
+  };
+}
+
 function domainNode(
   parent: string,
   domain: DomainCoverage,
   intl: IntlInstance,
-  gapsOnly = false,
+  view: AssetView,
 ): MapNode {
   const id = nodeId(parent, domain.hostname);
-  const endpoints = gapsOnly ? domain.endpoints.filter((entry) => !entry.tested) : domain.endpoints;
+  const endpoints = orderedEndpoints(domain).filter(
+    (entry) => view === "all" || entry.tested === (view === "covered"),
+  );
   const children = endpoints.map((entry) => endpointNode(id, entry, intl));
-  if (gapsOnly) {
+  if (view !== "covered") {
     for (const script of domain.scripts) {
       if (!script.unreferencedParameters.length) continue;
       const scriptId = nodeId(id + "/js", script.path);
@@ -98,44 +153,67 @@ function domainNode(
   };
 }
 
-export function buildMindmap({ report, targets }: MindmapProjection, intl: IntlInstance) {
-  const domains = report.businessLines.flatMap((line) => line.domains);
-  const byHost = new Map(domains.map((domain) => [domain.hostname, domain]));
+export function buildMindmap(
+  { report, targets }: MindmapProjection,
+  intl: IntlInstance,
+  view: AssetView = "all",
+) {
+  const intelDomains = report.businessLines.flatMap((line) =>
+    line.domains.filter((domain) => domain.role === "intel" && domain.scripts.length > 0),
+  );
+  const hosts = targets
+    .filter((target) => target.includes("://"))
+    .map((target) => new URL(target).hostname);
+  const priority = new Map(
+    [...new Set([...hosts, ...(report.targetHostnames ?? [])])].map((host, i) => [host, i]),
+  );
+  const rank = (domain: DomainCoverage) => priority.get(domain.hostname) ?? Number.MAX_SAFE_INTEGER;
+  const lines = report.businessLines
+    .map((line) => ({
+      ...line,
+      domains: line.domains
+        .filter((domain) => domain.role !== "intel")
+        .sort((a, b) => rank(a) - rank(b) || a.hostname.localeCompare(b.hostname)),
+    }))
+    .filter((line) => line.domains.length)
+    .sort(
+      (a, b) =>
+        rank(a.domains[0]!) - rank(b.domains[0]!) || a.rootDomain.localeCompare(b.rootDomain),
+    );
   const businesses: MapNode[] = [];
-  const gapLines: MapNode[] = [];
   let gapCount = 0;
-  for (const line of report.businessLines) {
+  let endpointCount = 0;
+  for (const line of lines) {
     const id = nodeId("domains", line.rootDomain);
+    const children: MapNode[] = [];
+    for (const domain of line.domains) {
+      endpointCount += domain.endpoints.length;
+      const scriptCount = domain.scripts.filter(
+        (script) => script.unreferencedParameters.length > 0,
+      ).length;
+      const untested = domain.endpoints.filter((entry) => !entry.tested).length;
+      const gaps = Number(!domain.covered) + untested + scriptCount;
+      gapCount += gaps;
+      if (view === "gaps" && !gaps) continue;
+      if (view === "covered" && !domain.covered && untested === domain.endpoints.length) continue;
+      children.push(domainNode(id, domain, intl, view));
+    }
+    if (!children.length) continue;
     businesses.push({
       id,
       kind: "business",
       label: line.rootDomain,
-      count: line.domains.length,
+      count: children.length,
       subtitle: message(intl, "business"),
-      children: line.domains.map((domain) => domainNode(id, domain, intl)),
+      children,
     });
-    const gapId = nodeId("gaps", line.rootDomain);
-    const children: MapNode[] = [];
-    for (const domain of line.domains) {
-      const scriptCount = domain.scripts.filter(
-        (script) => script.unreferencedParameters.length > 0,
-      ).length;
-      if (domain.covered && !scriptCount) continue;
-      gapCount +=
-        Number(!domain.covered) +
-        domain.endpoints.filter((entry) => !entry.tested).length +
-        scriptCount;
-      children.push(domainNode(gapId, domain, intl, true));
-    }
-    if (children.length)
-      gapLines.push({ id: gapId, kind: "business", label: line.rootDomain, children });
   }
-  const covered = domains.filter((domain) => domain.covered);
   const stats = {
     targets: targets.length,
-    domains: domains.length,
-    endpoints: domains.reduce((sum, domain) => sum + domain.endpoints.length, 0),
+    domains: lines.reduce((sum, line) => sum + line.domains.length, 0),
+    endpoints: endpointCount,
     gaps: gapCount,
+    intel: intelDomains.length,
     intents: report.openIntents.length,
     facts: report.facts.length,
   };
@@ -160,39 +238,15 @@ export function buildMindmap({ report, targets }: MindmapProjection, intl: IntlI
     label: message(intl, "root"),
     children: [
       section(
-        "targets",
-        stats.targets,
-        targets.map((target) => {
-          const id = nodeId("targets", target);
-          // 会话推导的根域名代表一组主机，未记录的协议和根站检查状态应保留为空。
-          if (!target.includes("://")) {
-            return { id, kind: "business", label: target, subtitle: message(intl, "business") };
-          }
-          const domain = byHost.get(new URL(target).hostname);
-          const missing = checks
-            .filter((key) => !domain?.checks[key])
-            .map((key) => message(intl, key));
-          return {
-            id,
-            kind: "domain",
-            label: target,
-            domain,
-            subtitle: missing.length
-              ? message(intl, "missingChecks", { checks: missing.join(" · ") })
-              : message(intl, "allChecks"),
-          };
-        }),
-      ),
-      section(
         "domains",
-        stats.domains,
+        businesses.reduce((sum, line) => sum + (line.count ?? 0), 0),
         businesses,
         message(intl, "businessSummary", { count: businesses.length }),
       ),
       section(
-        "covered",
-        covered.length,
-        covered.map((domain) => domainNode("covered", domain, intl)),
+        "intel",
+        view === "all" ? stats.intel : 0,
+        view === "all" ? intelDomains.map((domain) => intelDomainNode(domain, intl)) : [],
       ),
       section(
         "intents",
@@ -201,8 +255,7 @@ export function buildMindmap({ report, targets }: MindmapProjection, intl: IntlI
         message(intl, stats.intents ? "pendingIntents" : "emptyIntents"),
       ),
       section("facts", stats.facts, notes(report.facts, "facts"), message(intl, "negativeResults")),
-      section("gaps", stats.gaps, gapLines, message(intl, "gapSummary", { count: gapCount })),
     ],
   };
-  return { tree, stats };
+  return { tree, stats, defaultExpanded: new Set<string>() };
 }

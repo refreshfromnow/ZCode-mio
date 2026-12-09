@@ -6,7 +6,7 @@ import { MindmapCanvas } from "./MindmapCanvas.js";
 import { MindmapDetails } from "./MindmapDetails.js";
 import { MindmapToolbar } from "./MindmapToolbar.js";
 import { branchIds, filterTree, layoutTree } from "./layout.js";
-import { buildMindmap, message } from "./tree.js";
+import { buildMindmap, message, type AssetView } from "./tree.js";
 import { useExecutionCoverageMindmap } from "./useExecutionCoverageMindmap.js";
 import { useMapViewport } from "./useMapViewport.js";
 
@@ -23,14 +23,16 @@ function SessionMindmap(params: ExecutionMindmapParams) {
   const { intl } = useZCodeIntl();
   const data = useExecutionCoverageMindmap(params);
   const { report, targets } = data;
-  const { tree, stats } = useMemo(
-    () => buildMindmap({ report, targets }, intl),
-    [report, targets, intl],
+  const [view, setView] = useState<AssetView>("all");
+  const { tree, stats, defaultExpanded } = useMemo(
+    () => buildMindmap({ report, targets }, intl, view),
+    [report, targets, intl, view],
   );
   const [query, setQuery] = useState("");
-  const [expanded, setExpanded] = useState(() => new Set(["targets", "domains", "gaps"]));
+  // 实时消息和历史分页会重建树，展开状态只随用户操作改变。
+  const [expanded, setExpanded] = useState(() => defaultExpanded);
   const [selectedId, setSelectedId] = useState<string>();
-  const hasData = targets.length > 0 || report.openIntents.length > 0 || report.facts.length > 0;
+  const hasData = stats.domains > 0 || stats.intel > 0 || stats.intents > 0 || stats.facts > 0;
   const filtered = useMemo(
     () => (hasData ? filterTree(tree, query) : undefined),
     [query, hasData, tree],
@@ -66,6 +68,15 @@ function SessionMindmap(params: ExecutionMindmapParams) {
         intl={intl}
         data={data}
         stats={stats}
+        view={view}
+        setView={(next) => {
+          if (view === next) return;
+          setView(next);
+          setQuery("");
+          setExpanded(defaultExpanded);
+          setSelectedId(undefined);
+          viewport.reset();
+        }}
         query={query}
         setQuery={changeQuery}
         expand={() => {

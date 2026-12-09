@@ -9,6 +9,8 @@ import {
   type ToolResultDisplay,
 } from "@zcode/shared/zcode-protocol-v4";
 import { coverageFromProjection } from "../projection.js";
+import { layoutTree } from "../layout.js";
+import { buildMindmap, type MapNode } from "../tree.js";
 
 function rowBase(rowId: number) {
   return {
@@ -151,10 +153,26 @@ function endpointNames(projection: ReturnType<typeof coverageFromProjection>, ho
   return domainFor(projection, hostname).endpoints.map(({ method, path }) => `${method} ${path}`);
 }
 
+const testIntl = {
+  formatMessage: ({ id }: { id: string }, values?: Record<string, string | number>) =>
+    Object.entries(values ?? {}).reduce(
+      (message, [key, value]) => message.replaceAll(`{${key}}`, String(value)),
+      id,
+    ),
+};
+
+function nodeById(root: MapNode, id: string): MapNode | undefined {
+  if (root.id === id) return root;
+  for (const child of root.children ?? []) {
+    const found = nodeById(child, id);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 describe("coverageFromProjection", () => {
-  it("projects an explicit goal URL, real /goal input, plan items, intents, facts, and gaps", () => {
-    const objective =
-      "Review API coverage for https://api.example.test/v1/items?private-value=hidden";
+  it("projects a primary goal and builds one prioritized asset tree with stable filters", () => {
+    const objective = "Review API coverage for https://api.zeta.test/v1/items?page=1&token=hidden";
     const plan: PlanState = {
       updatedAt: 1,
       items: [
@@ -198,22 +216,33 @@ describe("coverageFromProjection", () => {
             output: "HTTP/1.1 200 OK\r\n\r\nGET /v3/from-row-display-fallback",
           },
         }),
+        bashCallRow(5, "https://docs.example.test/v3/app.js?orphan=1", {
+          output: {
+            kind: "bash_output",
+            truncated: false,
+            output: "HTTP/1.1 200 OK\r\n\r\n/* synthetic script fixture */",
+          },
+        }),
       ],
       plan,
       { objective },
     );
 
     assert.deepEqual(projection.targets, [
+      "https://api.zeta.test/v1/items",
       "https://docs.example.test/v3/reference",
-      "https://api.example.test/v1/items",
     ]);
     assert.deepEqual(
       projection.report.businessLines.map(({ rootDomain }) => rootDomain),
-      ["example.test"],
+      ["example.test", "zeta.test"],
     );
     assert.deepEqual(
       projection.report.businessLines[0]?.domains.map(({ hostname }) => hostname).sort(),
-      ["api.example.test", "docs.example.test"],
+      ["docs.example.test"],
+    );
+    assert.deepEqual(
+      projection.report.businessLines[1]?.domains.map(({ hostname }) => hostname),
+      ["api.zeta.test"],
     );
     assert.deepEqual(endpointNames(projection, "docs.example.test").sort(), [
       "GET /v3/from-output-display",
@@ -221,17 +250,15 @@ describe("coverageFromProjection", () => {
       "GET /v3/legacy",
       "GET /v3/reference",
     ]);
-    assert.equal(
-      domainFor(projection, "api.example.test").endpoints.find(({ path }) => path === "/v1/items")
-        ?.tested,
-      false,
-    );
-    assert.deepEqual(domainFor(projection, "api.example.test").checks, {
+    assert.deepEqual(domainFor(projection, "api.zeta.test").endpoints, [
+      { method: "GET", path: "/v1/items", parameters: ["page", "token"], tested: false },
+    ]);
+    assert.deepEqual(domainFor(projection, "api.zeta.test").checks, {
       http: false,
       parameterBoundary: false,
       openApi: false,
     });
-    assert.equal(domainFor(projection, "api.example.test").covered, false);
+    assert.equal(domainFor(projection, "api.zeta.test").covered, false);
     assert.equal(projection.report.hasGaps, true);
     assert.deepEqual(projection.report.openIntents, [
       "Check whether an invalid page is rejected.",
@@ -241,9 +268,89 @@ describe("coverageFromProjection", () => {
     assert.deepEqual(projection.report.facts, ["The API documents page as an integer."]);
     assert.equal(JSON.stringify(projection).includes("hidden"), false);
     assert.equal(JSON.stringify(projection).includes("discard"), false);
+
+    const all = buildMindmap(projection, testIntl, "all");
+    const gaps = buildMindmap(projection, testIntl, "gaps");
+    const covered = buildMindmap(projection, testIntl, "covered");
+    assert.deepEqual(
+      all.tree.children?.map(({ id }) => id),
+      ["domains", "intel", "intents", "facts"],
+    );
+    assert.equal(all.defaultExpanded.size, 0);
+    const domains = nodeById(all.tree, "domains");
+    assert.deepEqual(
+      domains?.children?.map(({ label }) => label),
+      ["zeta.test", "example.test"],
+    );
+    const docsDomainId = "domains/example.test/docs.example.test";
+    const allDocsDomain = nodeById(all.tree, docsDomainId);
+    const allEndpoints = allDocsDomain?.children?.filter(({ kind }) => kind === "endpoint") ?? [];
+    const testedPositions = allEndpoints
+      .map(({ subtitle }) =>
+        subtitle?.includes("executionMindmap.untested") ? "untested" : "tested",
+      )
+      .map((status, index) => (status === "tested" ? index : -1))
+      .filter((index) => index >= 0);
+    const untestedPositions = allEndpoints
+      .map(({ subtitle }) =>
+        subtitle?.includes("executionMindmap.untested") ? "untested" : "tested",
+      )
+      .map((status, index) => (status === "untested" ? index : -1))
+      .filter((index) => index >= 0);
+    assert.ok(untestedPositions.length > 0);
+    assert.ok(testedPositions.length > 0);
+    assert.ok(Math.max(...untestedPositions) < Math.min(...testedPositions));
+    assert.ok(
+      allDocsDomain?.children?.some(
+        ({ kind, label, children }) =>
+          kind === "script" && label === "/v3/app.js" && children?.[0]?.label === "orphan",
+      ),
+    );
+
+    const gapDocsDomain = nodeById(gaps.tree, docsDomainId);
+    const coveredDocsDomain = nodeById(covered.tree, docsDomainId);
+    assert.ok(gapDocsDomain?.children?.some(({ kind }) => kind === "script"));
+    assert.equal(
+      coveredDocsDomain?.children?.some(({ kind }) => kind === "script"),
+      false,
+    );
+    assert.ok(
+      gapDocsDomain?.children?.some(
+        ({ kind, label }) => kind === "endpoint" && label === "GET /v3/from-output-display",
+      ),
+    );
+    assert.equal(
+      coveredDocsDomain?.children?.some(
+        ({ kind, label }) => kind === "endpoint" && label === "GET /v3/from-output-display",
+      ),
+      false,
+    );
+    assert.ok(
+      coveredDocsDomain?.children?.some(
+        ({ kind, label }) => kind === "endpoint" && label === "GET /v3/reference",
+      ),
+    );
+    assert.equal(nodeById(covered.tree, "domains/zeta.test/api.zeta.test"), undefined);
+    assert.deepEqual(gaps.stats, all.stats);
+    assert.deepEqual(covered.stats, all.stats);
+    for (const result of [gaps, covered]) {
+      assert.deepEqual(
+        result.tree.children?.map(({ id }) => id),
+        ["domains", "intel", "intents", "facts"],
+      );
+      assert.equal(result.defaultExpanded.size, 0);
+      assert.deepEqual(
+        nodeById(result.tree, "intents")?.children,
+        nodeById(all.tree, "intents")?.children,
+      );
+      assert.deepEqual(
+        nodeById(result.tree, "facts")?.children,
+        nodeById(all.tree, "facts")?.children,
+      );
+    }
   });
 
-  it("derives a bare root domain from historical Bash requests and output, ignoring synthetic input", () => {
+  it("keeps the registrable domain from a real-user URL inside a generic goal", () => {
     const projection = coverageFromProjection(
       [
         userInputRow(
@@ -267,21 +374,130 @@ describe("coverageFromProjection", () => {
       { objective: "Review API coverage and identify gaps for the current service." },
     );
 
-    assert.deepEqual(projection.targets, ["https://api.other.test/v1/catalog", "example.test"]);
-    assert.deepEqual(projection.report.businessLines.map(({ rootDomain }) => rootDomain).sort(), [
-      "example.test",
-      "other.test",
-    ]);
-    assert.deepEqual(endpointNames(projection, "api.example.test").sort(), [
-      "GET /v2/details",
-      "GET /v2/items",
-    ]);
-    assert.deepEqual(endpointNames(projection, "api.other.test"), ["GET /v1/catalog"]);
-    assert.equal(
-      domainFor(projection, "api.example.test").endpoints.find(({ path }) => path === "/v2/items")
-        ?.tested,
-      true,
+    assert.deepEqual(projection.targets, ["https://api.other.test/v1/catalog"]);
+    assert.deepEqual(
+      projection.report.businessLines.map(({ rootDomain }) => rootDomain),
+      ["other.test"],
     );
+    assert.equal(
+      projection.report.businessLines.some(({ domains }) =>
+        domains.some(({ hostname }) => hostname === "api.example.test"),
+      ),
+      false,
+    );
+    assert.deepEqual(endpointNames(projection, "api.other.test"), ["GET /v1/catalog"]);
+  });
+
+  it("keeps target-scoped counts and intel details stable across asset filters", () => {
+    const secretValue = "SYNTHETIC_CONFIG_VALUE_MUST_NOT_RENDER";
+    const projection = coverageFromProjection(
+      [
+        userInputRow(1, "Review https://api.example.test/v1/items?token=private-user-value"),
+        assistantTextRow(
+          2,
+          "[Intent: identify configuration used by the site.] [Fact: The site exposes a runtime configuration script.]",
+        ),
+        bashCallRow(3, "https://api.example.test/v1/items?page=1", {
+          output: {
+            kind: "bash_output",
+            truncated: false,
+            output: "HTTP/1.1 200 OK\r\n\r\nGET /v1/items response",
+          },
+        }),
+        bashCallRow(4, "https://static.example.test/runtime-config.js?tenant=fixture", {
+          output: {
+            kind: "bash_output",
+            truncated: false,
+            output:
+              "HTTP/1.1 200 OK\r\n\r\n" +
+              `window.RUNTIME_CONFIG = { API_BASE_URL: "https://api.example.test/v1", VITE_API_KEY: "${secretValue}" };`,
+          },
+        }),
+        bashCallRow(5, "https://foreign.test/outside.js", {
+          output: {
+            kind: "bash_output",
+            truncated: false,
+            output: "HTTP/1.1 200 OK\r\n\r\nwindow.OUTSIDE = true;",
+          },
+        }),
+        bashCallRow(6, "https://tn.gsp.example.test/v1/ping", {
+          output: {
+            kind: "bash_output",
+            truncated: false,
+            output: 'HTTP/1.1 200 OK\r\n\r\n{"ok":true}',
+          },
+        }),
+      ],
+      undefined,
+      { objective: "Review API coverage for the current service." },
+    );
+
+    assert.deepEqual(projection.targets, ["https://api.example.test/v1/items"]);
+    assert.deepEqual(
+      projection.report.businessLines.map(({ rootDomain }) => rootDomain),
+      ["example.test"],
+    );
+    const targetDomain = domainFor(projection, "api.example.test");
+    const intelDomain = domainFor(projection, "static.example.test");
+    assert.equal(targetDomain.role, "target");
+    assert.equal(intelDomain.role, "intel");
+    const intelScript = intelDomain.scripts.find(({ path }) => path === "/runtime-config.js");
+    assert.ok(intelScript);
+    assert.ok(intelScript.parameters.includes("tenant"));
+    assert.ok(intelScript.intelClues?.some((clue) => clue.includes("API_BASE_URL")));
+    assert.ok(intelScript.intelClues?.some((clue) => clue.includes("VITE_API_KEY")));
+    assert.equal(JSON.stringify(projection).includes(secretValue), false);
+    assert.equal(JSON.stringify(projection).includes("private-user-value"), false);
+
+    const views = ["all", "gaps", "covered"] as const;
+    const results = views.map((view) => buildMindmap(projection, testIntl, view));
+    const all = results[0]!;
+    assert.deepEqual(
+      all.tree.children?.map(({ id }) => id),
+      ["domains", "intel", "intents", "facts"],
+    );
+    assert.deepEqual(all.stats, {
+      targets: 1,
+      domains: 1,
+      endpoints: 1,
+      gaps: 1,
+      intel: 1,
+      intents: 1,
+      facts: 1,
+    });
+    assert.equal(nodeById(all.tree, "intel")?.children?.[0]?.kind, "intel-domain");
+    for (const result of results) {
+      assert.equal(result.defaultExpanded.size, 0);
+      assert.deepEqual(result.stats, all.stats);
+      assert.deepEqual(
+        result.tree.children?.map(({ id }) => id),
+        ["domains", "intel", "intents", "facts"],
+      );
+      assert.deepEqual(
+        nodeById(result.tree, "intel")?.children?.map(({ label }) => label),
+        result === all ? ["static.example.test"] : [],
+      );
+      assert.deepEqual(
+        nodeById(result.tree, "intents")?.children,
+        nodeById(all.tree, "intents")?.children,
+      );
+      assert.deepEqual(
+        nodeById(result.tree, "facts")?.children,
+        nodeById(all.tree, "facts")?.children,
+      );
+    }
+
+    const noIntel = coverageFromProjection(
+      [userInputRow(1, "Review https://api.empty.test/v1/items")],
+      undefined,
+      { objective: "Review API coverage for the current service." },
+    );
+    for (const view of views) {
+      const tree = buildMindmap(noIntel, testIntl, view);
+      assert.equal(tree.defaultExpanded.size, 0);
+      assert.deepEqual(nodeById(tree.tree, "intel")?.children, []);
+      assert.equal(tree.stats.intel, 0);
+    }
   });
 
   it("derives a bare root domain and missing endpoints from assistant text for a URL-free goal", () => {
@@ -310,7 +526,7 @@ describe("coverageFromProjection", () => {
     assert.equal(JSON.stringify(projection).includes("private-value"), false);
   });
 
-  it("keeps explicit goal-scope URLs and resolves relative routes despite another historical host", () => {
+  it("scopes a generic goal to a real-user URL root and resolves its relative routes", () => {
     const userText =
       "/target Review API coverage for https://api.example.test/v1/items?secret=private-value\n" +
       "https://epilogue.invalid/ignored?token=epilogue-value";
@@ -336,18 +552,17 @@ describe("coverageFromProjection", () => {
       { objective: "Review API coverage for the current service." },
     );
 
-    assert.equal(projection.targets.includes("https://api.example.test/v1/items"), true);
-    assert.equal(projection.targets.includes("thirdparty.test"), true);
+    assert.deepEqual(projection.targets, ["https://api.example.test/v1/items"]);
     assert.equal(
       projection.targets.some((target) =>
         ["epilogue.invalid", "synthetic.invalid"].some((host) => target.includes(host)),
       ),
       false,
     );
-    assert.deepEqual(projection.report.businessLines.map(({ rootDomain }) => rootDomain).sort(), [
-      "example.test",
-      "thirdparty.test",
-    ]);
+    assert.deepEqual(
+      projection.report.businessLines.map(({ rootDomain }) => rootDomain),
+      ["example.test"],
+    );
     assert.deepEqual(endpointNames(projection, "api.example.test").sort(), [
       "GET /v1/items",
       "GET /v1/relative",
@@ -356,7 +571,7 @@ describe("coverageFromProjection", () => {
     assert.equal(JSON.stringify(projection).includes("epilogue-value"), false);
   });
 
-  it("retains a plain real-user URL path inside a URL-free coverage goal", () => {
+  it("does not add other historical roots when a generic goal has a real-user URL", () => {
     const projection = coverageFromProjection(
       [
         userInputRow(1, "Use this endpoint: https://api.example.test/v1/items?token=private-value"),
@@ -372,13 +587,12 @@ describe("coverageFromProjection", () => {
       { objective: "Review API coverage for the current service." },
     );
 
-    assert.equal(projection.targets.includes("https://api.example.test/v1/items"), true);
-    assert.equal(projection.targets.includes("other.test"), true);
+    assert.deepEqual(projection.targets, ["https://api.example.test/v1/items"]);
     assert.equal(JSON.stringify(projection).includes("private-value"), false);
-    assert.deepEqual(projection.report.businessLines.map(({ rootDomain }) => rootDomain).sort(), [
-      "example.test",
-      "other.test",
-    ]);
+    assert.deepEqual(
+      projection.report.businessLines.map(({ rootDomain }) => rootDomain),
+      ["example.test"],
+    );
     assert.equal(
       domainFor(projection, "api.example.test").endpoints.find(({ path }) => path === "/v1/items")
         ?.method,
@@ -388,6 +602,36 @@ describe("coverageFromProjection", () => {
       domainFor(projection, "api.example.test").endpoints.find(({ path }) => path === "/v1/items")
         ?.parameters,
       ["token"],
+    );
+  });
+
+  it("keeps a 10,000-endpoint mind map collapsed to its root cards", () => {
+    const endpointCount = 10_000;
+    const routes = Array.from(
+      { length: endpointCount },
+      (_, index) => `GET /api/generated/${index}`,
+    ).join("\n");
+    const projection = coverageFromProjection([assistantTextRow(1, routes)], undefined, {
+      objective: "Review API coverage for https://api.large.test",
+    });
+    const domain = domainFor(projection, "api.large.test");
+    assert.equal(domain.endpoints.length, endpointCount);
+
+    const mindmap = buildMindmap(projection, testIntl);
+    const collapsed = layoutTree(mindmap.tree, mindmap.defaultExpanded, false);
+    assert.deepEqual(
+      collapsed.nodes.map(({ node }) => node.id),
+      ["root", "domains", "intel", "intents", "facts"],
+    );
+
+    const expandedDomains = layoutTree(mindmap.tree, new Set(["domains"]), false);
+    assert.deepEqual(
+      expandedDomains.nodes.map(({ node }) => node.id),
+      ["root", "domains", "domains/large.test", "intel", "intents", "facts"],
+    );
+    assert.equal(
+      expandedDomains.nodes.some(({ node }) => node.kind === "endpoint"),
+      false,
     );
   });
 

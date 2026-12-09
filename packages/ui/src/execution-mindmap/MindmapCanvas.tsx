@@ -1,5 +1,4 @@
 import {
-  CheckCheck,
   ChevronDown,
   ChevronRight,
   CircleDot,
@@ -7,13 +6,13 @@ import {
   FileCode2,
   FolderTree,
   Globe2,
+  KeyRound,
+  Library,
   ListTodo,
   MessageSquareText,
   Network,
   NotebookText,
   Route,
-  Target,
-  TriangleAlert,
 } from "lucide-react";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import { CARD_HEIGHT, CARD_WIDTH, type MapLayout } from "./layout.js";
@@ -22,17 +21,17 @@ import type { MapViewport } from "./useMapViewport.js";
 
 const icons = {
   root: Network,
-  targets: Target,
   domains: FolderTree,
-  covered: CheckCheck,
+  intel: Library,
   intents: ListTodo,
   facts: NotebookText,
-  gaps: TriangleAlert,
   business: Globe2,
   domain: CircleDot,
+  "intel-domain": Globe2,
   endpoint: Route,
   script: FileCode2,
   parameter: Code2,
+  clue: KeyRound,
   item: MessageSquareText,
 } satisfies Record<NodeKind, typeof Network>;
 
@@ -63,14 +62,7 @@ function NodeCard({
       : selected
         ? "border-ring bg-selected text-foreground"
         : "border-border bg-card text-foreground";
-  const iconTone =
-    node.kind === "root"
-      ? ""
-      : node.kind === "gaps"
-        ? "text-warning-surface-foreground"
-        : node.kind === "covered"
-          ? "text-success-surface-foreground"
-          : "text-foreground-subtle";
+  const iconTone = node.kind === "root" ? "" : "text-foreground-subtle";
   return (
     <div className={"flex h-full items-center rounded-xl border px-2.5 shadow-xs " + tone}>
       <button
@@ -87,7 +79,7 @@ function NodeCard({
           <span className="line-clamp-2 break-words text-ui-base font-semibold leading-tight">
             {node.label}
           </span>
-          {node.domain && node.endpointSummary ? (
+          {node.kind === "domain" && node.domain ? (
             <span className="mt-0.5 block text-ui-sm leading-tight text-foreground-subtle">
               <span className="block truncate">{node.endpointSummary}</span>
               <span className="mt-0.5 flex gap-2 whitespace-nowrap">

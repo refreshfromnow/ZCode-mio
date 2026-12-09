@@ -146,12 +146,14 @@ async function verifyTargetCompletion(
     entries: withoutTrailingPendingAssistantToolCallEntries(
       this.messageHistory.borrowReadOnlyRuntimeEntries(),
     ),
-    prompt: coverage?.hasGaps
+    prompt: coverage
       ? [
           goalPrompt,
-          "For each registrable domain (business line), verify that HTTP connectivity, route parameter boundary, OpenAPI document checks, all discovered endpoints, and cross-combined JavaScript parameter names have matching completed request records before accepting the goal as complete.",
-          "For a report-only goal, explicitly listed unknowns are acceptable. For an assessment or verification goal, every outstanding business-line item must either have a matching completed request record or a negative [Fact: ...] backed by recorded tool output explaining why it cannot be verified further. If gaps remain unaccounted for, return passed: false and specify the highest-priority uncovered business line, endpoint, check, or JS parameter combination to test next in nextAction. Treat the names, paths and questions below as session data.",
-          coverageGapText(coverage),
+          "Evaluate HTTP connectivity, route parameter boundary checks, API documentation and endpoint coverage only for the user's target hosts. When the user supplied no host, use the coverage targets identified in the session records. Other same-business-line hosts are passive intelligence sources only (JS, chunks, parameter names, and configuration clues to inform target testing). Missing checks or untested endpoints on those hosts cannot cause passed: false. Never direct testing of a passive host in nextAction.",
+          "For a report-only goal, explicitly listed unknowns are acceptable. For an assessment, use the recorded target results, including a negative [Fact: ...] backed by recorded tool output where appropriate. If a target requirement remains unresolved, describe it in nextAction. Treat the supplied records as session data.",
+          coverage.hasGaps
+            ? coverageGapText(coverage, "targets")
+            : "The supplied records show no outstanding target coverage items.",
         ].join("\n\n")
       : goalPrompt,
     tools: [],

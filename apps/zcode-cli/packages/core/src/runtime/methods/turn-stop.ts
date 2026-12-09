@@ -265,12 +265,16 @@ export async function finishModelStepWithoutToolCalls(
     // 分析与提醒使用同一次目标读取，避免会话目标在两次读取之间被更新。
     const goal = (await this.readSessionTargetForContext?.(state.turnTraceContext)) ?? null;
     const report = await readExecutionCoverage(this, request, state.turnTraceContext, goal);
-    const summary = report?.hasGaps ? coverageGapText(report) : undefined;
-    // 相同正文已在上一步复核，沿用正常回合结束处理。
-    if (summary !== undefined && summary !== state.coverageReviewSummary) {
+    const summary = report?.hasGaps ? coverageGapText(report, "targets") : undefined;
+    // 只比较目标缺项。旁路脚本和配置键的变化不占用本轮续跑次数。
+    if (report && summary !== undefined && summary !== state.coverageReviewSummary) {
       const nextCount = count + 1;
       const activeCoverageGoal = isActiveCoverageGoal(goal);
-      const body = coverageReminder(summary, MAX_COVERAGE_CONTINUATIONS - nextCount, { goal });
+      const body = coverageReminder(
+        coverageGapText(report),
+        MAX_COVERAGE_CONTINUATIONS - nextCount,
+        { goal },
+      );
       await persistAnnouncements(
         this,
         state.turnRequestState,

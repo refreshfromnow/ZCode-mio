@@ -631,6 +631,29 @@ describe("execution coverage analysis regressions", () => {
     expect(domain(report).checks.openApi).toBe(false);
   });
 
+  it("does not import assets from local file tools or unknown tool output", () => {
+    const report = analyzeExecutionCoverage({
+      request: `Review API coverage for ${baseUrl}.`,
+      toolCalls: ["Read", "Grep", "Glob", "LS", "Edit", "Write", "MultiEdit", "NotebookEdit",
+        "TodoRead", "TodoWrite", "Skill", "ToolSearch", "CronList", "unrecognized_tool"].map((toolName) => ({
+          toolCallId: toolName,
+          toolName,
+          input: { path: "src/client.ts" },
+          output: ["GET https://docs.example.test/v1/local-output?token=do-not-report",
+            "https://api.example.test/assets/local.js"],
+          status: "completed",
+        })),
+    });
+
+    expect(report.businessLines.map(({ rootDomain }) => rootDomain)).toEqual(["example.test"]);
+    expect(report.businessLines[0]?.domains.map(({ hostname }) => hostname)).toEqual([
+      "api.example.test",
+    ]);
+    expect(domain(report).endpoints).toEqual([]);
+    expect(domain(report).scripts).toEqual([]);
+    expect(JSON.stringify(report)).not.toMatch(/do-not-report|local-output|src\/client\.ts/);
+  });
+
   it("anchors relative JavaScript routes and script tags to the current response source", () => {
     const report = analyzeExecutionCoverage({
       request: `Review API coverage for ${baseUrl} and https://cdn.example.net.`,

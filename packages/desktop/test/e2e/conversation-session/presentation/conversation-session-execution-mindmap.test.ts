@@ -14,8 +14,13 @@ import { selectV4TaskById, startNewV4Draft } from "#e2e/helpers/v4-conversation"
 const SESSION_ID = "sess_e2e_execution_mindmap_history";
 const SESSION_TITLE = "E2E_EXECUTION_MINDMAP_HISTORY";
 const TARGET_URL = "https://api.example.test/v1/items?page=1";
-const TARGET_NODE_ID = "targets/example.test";
-const TARGET_OBJECTIVE = "Assess API security coverage for the target website.";
+const INTEL_SCRIPT_URL = "https://static.example.test/runtime-config.js?tenant=fixture";
+const INTEL_HOSTNAME = "static.example.test";
+const INTEL_SECRET_VALUE = "SYNTHETIC_CONFIG_VALUE_MUST_NOT_RENDER";
+const DOMAIN_NODE_ID = "domains/example.test/api.example.test";
+const TESTED_ENDPOINT_NODE_ID = `${DOMAIN_NODE_ID}/GET%20%2Fv1%2Fitems`;
+const UNTESTED_ENDPOINT_NODE_ID = `${DOMAIN_NODE_ID}/GET%20%2Fv1%2Farchive`;
+const TARGET_OBJECTIVE = `Assess API security coverage for ${TARGET_URL}.`;
 const MINDMAP_CAPSULE_SELECTOR =
   '[data-testid="composer-status-row"] [data-status-capsule="mindmap"]';
 const INITIAL_USER_TEXT =
@@ -126,7 +131,7 @@ function seedExecutionMindmapHistory(homeDir: string, workspacePath: string) {
           : `E2E_EXECUTION_MINDMAP_HISTORY_TURN_${String(index).padStart(2, "0")}`;
       const assistantText =
         index === 0
-          ? "[Fact: the synthetic items request returned HTTP 200.] [Concluded: the page parameter was recorded.]"
+          ? "[Fact: the synthetic items request returned HTTP 200.] [Concluded: the page parameter was recorded.]\n[Intent: identify configuration used by the site.]\nGET /v1/archive"
           : `Synthetic historical reply ${String(index).padStart(2, "0")}.`;
       insertMessage(database, {
         id: userId,
@@ -199,6 +204,26 @@ function seedExecutionMindmapHistory(homeDir: string, workspacePath: string) {
               title: "WebFetch",
             },
             time: { end: toolAt + 50, start: toolAt },
+            tool: "WebFetch",
+            type: "tool",
+          },
+        });
+        insertPart(database, {
+          id: "part_execution_mindmap_runtime_config",
+          messageId: assistantId,
+          timestamp: toolAt + 100,
+          data: {
+            callID: "call_execution_mindmap_runtime_config",
+            state: {
+              input: { url: INTEL_SCRIPT_URL },
+              output:
+                `window.RUNTIME_CONFIG = { API_BASE_URL: "https://api.example.test/v1", ` +
+                `VITE_API_KEY: "${INTEL_SECRET_VALUE}" };`,
+              status: "completed",
+              time: { end: toolAt + 150, start: toolAt + 100 },
+              title: "WebFetch",
+            },
+            time: { end: toolAt + 150, start: toolAt + 100 },
             tool: "WebFetch",
             type: "tool",
           },
@@ -300,32 +325,111 @@ describe("V4 Execution mind map E2E", () => {
     const pane = $('[data-testid="execution-mindmap"]');
     await pane.waitForDisplayed({ timeout: 15_000 });
     expect(await pane.getAttribute("aria-label")).toMatch(/^(Execution mind map|执行思维导图)$/);
+    const canvas = '[data-testid="execution-mindmap-canvas"]';
+    const rootSelector = `${canvas} [data-node-id="root"]`;
+    const sectionIds = ["domains", "intel", "intents", "facts"];
+    const sectionSelectors = sectionIds.map((id) => `${canvas} [data-node-id="${id}"]`);
+    const domainNodeSelector = `${canvas} [data-node-id="${DOMAIN_NODE_ID}"]`;
+    const domainDisclosureSelector = `${domainNodeSelector} + button[aria-expanded]`;
+    const testedEndpointSelector = `${canvas} [data-node-id="${TESTED_ENDPOINT_NODE_ID}"]`;
+    const untestedEndpointSelector = `${canvas} [data-node-id="${UNTESTED_ENDPOINT_NODE_ID}"]`;
+    const assertRootCards = async () => {
+      await $(rootSelector).waitForDisplayed({ timeout: 10_000 });
+      for (const selector of sectionSelectors) {
+        const section = $(selector);
+        await section.waitForDisplayed({ timeout: 10_000 });
+        const expanded = await section.getAttribute("aria-expanded");
+        expect(expanded === "false" || expanded === null).toBe(true);
+      }
+    };
+    await assertRootCards();
     await browser.waitUntil(async () => (await pane.getAttribute("data-status")) === "live", {
       timeout: 30_000,
       timeoutMsg: "分页读取历史后导图没有进入 live 状态",
     });
+    await assertRootCards();
 
-    const targetNodeSelector = `[data-testid="execution-mindmap-canvas"] [data-node-id="${TARGET_NODE_ID}"]`;
-    const initiallyExpandedNodes = [
-      '[data-testid="execution-mindmap-canvas"] [data-node-id="domains/example.test"]',
-      '[data-testid="execution-mindmap-canvas"] [data-node-id="gaps/example.test"]',
-      targetNodeSelector,
-    ];
-    for (const selector of initiallyExpandedNodes) {
-      await $(selector).waitForDisplayed({ timeout: 10_000 });
-    }
-    expect(await $(targetNodeSelector).getAttribute("aria-label")).toBe("example.test");
+    const domainSection = $(sectionSelectors[0]!);
+    await domainSection.click();
+    const businessNode = $(`${canvas} [data-node-id="domains/example.test"]`);
+    await businessNode.waitForDisplayed({ timeout: 5_000 });
+    await businessNode.click();
+    const domainNode = $(domainNodeSelector);
+    await domainNode.waitForDisplayed({ timeout: 5_000 });
+    expect(await domainNode.getAttribute("aria-label")).toBe("api.example.test");
+    await $(domainDisclosureSelector).click();
+    await $(untestedEndpointSelector).waitForDisplayed({ timeout: 5_000 });
+    await $(testedEndpointSelector).waitForDisplayed({ timeout: 5_000 });
 
     const search = $('[data-testid="execution-mindmap"] input[type="search"]');
     await search.waitForDisplayed();
-    await search.setValue("api.example.test");
-    const domainNode = $(
-      '[data-testid="execution-mindmap-canvas"] [data-node-id="domains/example.test/api.example.test"]',
+    await search.setValue(INTEL_HOSTNAME);
+    const intelDomainNode = $(`button[aria-label="${INTEL_HOSTNAME}"]`);
+    await intelDomainNode.waitForDisplayed({ timeout: 10_000 });
+    expect(await intelDomainNode.getAttribute("aria-label")).toBe(INTEL_HOSTNAME);
+    await search.click();
+    await browser.keys(["Control", "a"]);
+    await browser.keys("Backspace");
+    await browser.waitUntil(async () => (await search.getValue()) === "", {
+      timeout: 5_000,
+      timeoutMsg: "键盘清空操作没有清除导图搜索词",
+    });
+    await domainNode.waitForDisplayed({ timeout: 5_000 });
+    expect(await domainSection.getAttribute("aria-expanded")).toBe("true");
+
+    const allFilter = $('[data-testid="execution-mindmap-filter-all"]');
+    const gapsFilter = $('[data-testid="execution-mindmap-filter-gaps"]');
+    const coveredFilter = $('[data-testid="execution-mindmap-filter-covered"]');
+    const stats = $('[data-testid="execution-mindmap-stats"]');
+    const allStats = await stats.getText();
+    const intelStat = stats.$('[data-stat="intel"] dd');
+    expect(await intelStat.getText()).toBe("1");
+    expect(await allFilter.getAttribute("aria-pressed")).toBe("true");
+
+    await gapsFilter.click();
+    await browser.waitUntil(
+      async () => (await gapsFilter.getAttribute("aria-pressed")) === "true",
+      {
+        timeout: 5_000,
+        timeoutMsg: "缺口筛选没有显示为选中状态",
+      },
     );
-    await domainNode.waitForDisplayed({ timeout: 10_000 });
-    expect(await domainNode.getAttribute("aria-label")).toBe("api.example.test");
+    await assertRootCards();
+    await domainSection.click();
+    await businessNode.waitForDisplayed({ timeout: 5_000 });
+    await businessNode.click();
+    await domainNode.waitForDisplayed({ timeout: 5_000 });
+    await $(domainDisclosureSelector).click();
+    await $(untestedEndpointSelector).waitForDisplayed({ timeout: 5_000 });
+    expect(await $(testedEndpointSelector).isExisting()).toBe(false);
+    expect(await stats.getText()).toBe(allStats);
+
+    await coveredFilter.click();
+    await browser.waitUntil(
+      async () => (await coveredFilter.getAttribute("aria-pressed")) === "true",
+      { timeout: 5_000, timeoutMsg: "已覆盖筛选没有显示为选中状态" },
+    );
+    await assertRootCards();
+    await domainSection.click();
+    await businessNode.waitForDisplayed({ timeout: 5_000 });
+    await businessNode.click();
+    await domainNode.waitForDisplayed({ timeout: 5_000 });
+    await $(domainDisclosureSelector).click();
+    await $(testedEndpointSelector).waitForDisplayed({ timeout: 5_000 });
+    expect(await $(untestedEndpointSelector).isExisting()).toBe(false);
+    expect(await stats.getText()).toBe(allStats);
+
+    await allFilter.click();
+    await browser.waitUntil(async () => (await allFilter.getAttribute("aria-pressed")) === "true", {
+      timeout: 5_000,
+      timeoutMsg: "全部筛选没有显示为选中状态",
+    });
+    await assertRootCards();
 
     await $('[data-testid="execution-mindmap-expand"]').click();
+    await $(testedEndpointSelector).waitForDisplayed({ timeout: 5_000 });
+    await $(untestedEndpointSelector).waitForDisplayed({ timeout: 5_000 });
+
     const zoom = $('[data-testid="execution-mindmap-zoom"]');
     await zoom.waitForDisplayed();
     const initialZoom = Number((await zoom.getText()).replace("%", ""));
@@ -340,15 +444,11 @@ describe("V4 Execution mind map E2E", () => {
       { timeout: 5_000, timeoutMsg: "缩小操作没有恢复初始缩放百分比" },
     );
 
-    await search.clearValue();
     await $('[data-testid="execution-mindmap-collapse"]').click();
-    await browser.waitUntil(
-      async () =>
-        !(await $(
-          '[data-testid="execution-mindmap-canvas"] [data-node-id="domains/example.test/api.example.test"]',
-        ).isExisting()),
-      { timeout: 5_000, timeoutMsg: "折叠操作后域名节点仍然可见" },
-    );
+    await browser.waitUntil(async () => !(await $(domainNodeSelector).isExisting()), {
+      timeout: 5_000,
+      timeoutMsg: "折叠操作后域名节点仍然可见",
+    });
     await $('[data-testid="execution-mindmap-expand"]').click();
     await domainNode.waitForDisplayed({ timeout: 5_000 });
     await domainNode.click();
@@ -358,6 +458,33 @@ describe("V4 Execution mind map E2E", () => {
     expect(detailsText).toContain("api.example.test");
     expect(detailsText).toContain("/v1/items");
     expect(detailsText).toContain("GET");
+    expect(detailsText).toContain("page");
+
+    await $('[data-testid="execution-mindmap-details"] button').click();
+    const intelDetailsDomain = $(`button[aria-label="${INTEL_HOSTNAME}"]`);
+    await intelDetailsDomain.waitForDisplayed({ timeout: 5_000 });
+    await intelDetailsDomain.click();
+    const intelDetails = $('[data-testid="mindmap-intel-details"]');
+    await intelDetails.waitForDisplayed({ timeout: 5_000 });
+    const intelDetailsText = await intelDetails.getText();
+    expect(intelDetailsText).toContain("/runtime-config.js");
+    expect(intelDetailsText).toContain("tenant");
+    expect(intelDetailsText).toContain("API_BASE_URL");
+    expect(intelDetailsText).toContain("VITE_API_KEY");
+    expect(intelDetailsText).not.toContain(INTEL_SECRET_VALUE);
+    expect(await intelDetails.$("table").isExisting()).toBe(false);
+    for (const coverageMarker of [
+      "HTTP ✓",
+      "HTTP ✗",
+      "Fuzz ✓",
+      "Fuzz ✗",
+      "API ✓",
+      "API ✗",
+      "GET /v1/items",
+      "GET /v1/archive",
+    ]) {
+      expect(intelDetailsText).not.toContain(coverageMarker);
+    }
 
     await mindmapCapsule.click();
     await pane.waitForDisplayed({ reverse: true, timeout: 10_000 });
@@ -375,5 +502,9 @@ describe("V4 Execution mind map E2E", () => {
       timeout: 30_000,
       timeoutMsg: "重新打开后导图没有进入 live 状态",
     });
+    await $(rootSelector).waitForDisplayed({ timeout: 10_000 });
+    for (const selector of sectionSelectors) {
+      await $(selector).waitForDisplayed({ timeout: 10_000 });
+    }
   });
 });

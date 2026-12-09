@@ -7,6 +7,7 @@ import {
   createRootTraceContext,
   createSessionId,
 } from "@zcode/contracts";
+import { systemReminderAttachmentEntry } from "../../src/agent/message-history.js";
 import {
   coverageGapText,
   readExecutionCoverage,
@@ -111,10 +112,6 @@ describe("execution coverage memory from persisted native writes", () => {
         sessionStore: store as never,
       },
     );
-    Object.assign(runtime, {
-      memoryIndexContent:
-        "Reference only: https://docs.example.test/v1/remembered and https://memory-only.example.net/v1/remembered",
-    });
     const traceContext = createRootTraceContext({ sessionId });
     const readGoalFromTrace = vi.spyOn(runtime, "readSessionTargetForContext");
 
@@ -131,21 +128,13 @@ describe("execution coverage memory from persisted native writes", () => {
       continuationReport?.businessLines.flatMap(({ domains }) =>
         domains.map(({ hostname }) => hostname),
       ),
-    ).toEqual(["api.example.test", "docs.example.test"]);
+    ).toEqual(["api.example.test"]);
     expect(continuationReport?.businessLines[0]?.domains[0]?.endpoints).toContainEqual(
       expect.objectContaining({ method: "GET", path: "/v1/items", tested: true }),
     );
-    expect(continuationReport?.businessLines[0]?.domains[1]?.endpoints).toContainEqual({
-      method: "GET",
-      path: "/v1/remembered",
-      parameters: [],
-      tested: false,
-    });
-    expect(JSON.stringify(continuationReport)).not.toContain("memory-only.example.net");
-
     const directReport = await readExecutionCoverage(
       runtime as never,
-      "Review API coverage for https://direct.example.org.",
+      "Review API coverage for https://direct.separate.test.",
       traceContext,
     );
 
@@ -153,9 +142,67 @@ describe("execution coverage memory from persisted native writes", () => {
       directReport?.businessLines.flatMap(({ domains }) =>
         domains.map(({ hostname }) => hostname),
       ),
-    ).toEqual(["direct.example.org"]);
+    ).toEqual(["direct.separate.test"]);
     expect(goalReads).toEqual([sessionId]);
     expect(readGoalFromTrace).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not use the project index or relevant-memory attachment for assets, todos, or facts", async () => {
+    const sessionId = createSessionId("coverage-ignore-recalled-memory");
+    const runtime = createTestAgentRuntime(
+      sessionId,
+      {
+        compact: { enabled: false },
+        mode: "yolo",
+        modelSelection: { providerId: "test", modelId: "model" },
+        modelStreaming: "off",
+        titleGeneration: { enabled: false },
+      },
+      {
+        eventStore: createTestSessionEventStore(),
+        modelFactory: createTestModelFactory({}),
+      },
+    );
+    Object.assign(runtime, {
+      memoryIndexContent:
+        "[Fact: Project index fact must be ignored.]\n[Intent: Project index todo must be ignored.]\nReference only: https://index-only.example.test/v1/index",
+    });
+    runtime.messageHistory.addEntries([
+      systemReminderAttachmentEntry(
+        "relevant_memory",
+        "[Fact: Recalled memory fact must be ignored.]\n[Intent: Recalled memory todo must be ignored.]\nGET https://recalled-only.example.test/v1/recalled",
+      ),
+      {
+        message: {
+          role: "user",
+          content:
+            "GET https://old-host.example.test/v1/legacy\n[Intent: Old compact todo must be ignored.]\n[Fact: Old compact fact must be ignored.]",
+        },
+        metadata: {
+          source: "legacy_synthetic",
+          compactBoundary: { boundaryId: "coverage-memory-compact-boundary" },
+        },
+      },
+    ]);
+
+    const report = await readExecutionCoverage(
+      runtime as never,
+      COVERAGE_REQUEST,
+      createRootTraceContext({ sessionId }),
+    );
+
+    expect(
+      report?.businessLines.flatMap(({ domains }) => domains.map(({ hostname }) => hostname)),
+    ).toEqual(["api.example.test"]);
+    expect(JSON.stringify(report)).not.toContain("index-only.example.test");
+    expect(JSON.stringify(report)).not.toContain("recalled-only.example.test");
+    expect(JSON.stringify(report)).not.toContain("old-host.example.test");
+    expect(report?.facts).not.toContain("Project index fact must be ignored.");
+    expect(report?.facts).not.toContain("Recalled memory fact must be ignored.");
+    expect(report?.facts).not.toContain("Old compact fact must be ignored.");
+    expect(report?.openIntents).not.toContain("Project index todo must be ignored.");
+    expect(report?.openIntents).not.toContain("Recalled memory todo must be ignored.");
+    expect(report?.openIntents).not.toContain("Old compact todo must be ignored.");
   });
 
   it("uses the latest absolute and cwd-relative writes within memoryRoot only", async () => {
@@ -252,7 +299,7 @@ describe("execution coverage memory from persisted native writes", () => {
         sessionId,
         "coverage-memory-failed",
         join(memoryRoot, "failed.md"),
-        "[Fact: Failed memory write must be excluded.]",
+        "[Fact: Failed memory write must be excluded.]\n[Intent: Failed memory todo must be excluded.]\nGET https://api.example.test/v1/failed-memory",
         "error",
       ),
     );
@@ -261,7 +308,7 @@ describe("execution coverage memory from persisted native writes", () => {
       sessionId,
       "coverage-memory-abandoned",
       join(memoryRoot, "abandoned.md"),
-      "[Fact: Abandoned memory write must be excluded.]",
+      "[Fact: Abandoned memory write must be excluded.]\n[Intent: Abandoned memory todo must be excluded.]\nGET https://api.example.test/v1/abandoned-memory",
     );
     const branchCutId = createMessageId("coverage-memory-branch-cut");
     await store.saveMessage({
@@ -291,12 +338,22 @@ describe("execution coverage memory from persisted native writes", () => {
     expect(report?.facts).toContain("Latest absolute memory fact.");
     expect(report?.facts).toContain("Current relative memory fact.");
     expect(report?.openIntents).toContain("Verify the static catalog endpoint.");
+    expect(report?.businessLines[0]?.domains[0]?.endpoints).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/v1/static-catalog", tested: false }),
+    );
     expect(coverageGapText(report!)).toContain('GET "/v1/static-catalog"');
     expect(report?.facts).not.toContain("Superseded absolute memory fact.");
     expect(report?.facts).not.toContain("Sibling memory fact must be excluded.");
     expect(report?.facts).not.toContain("Traversal memory fact must be excluded.");
     expect(report?.facts).not.toContain("Failed memory write must be excluded.");
     expect(report?.facts).not.toContain("Abandoned memory write must be excluded.");
+    expect(report?.openIntents).not.toContain("Failed memory todo must be excluded.");
+    expect(report?.openIntents).not.toContain("Abandoned memory todo must be excluded.");
+    const memoryEndpointPaths = report?.businessLines[0]?.domains[0]?.endpoints.map(
+      ({ path }) => path,
+    );
+    expect(memoryEndpointPaths).not.toContain("/v1/failed-memory");
+    expect(memoryEndpointPaths).not.toContain("/v1/abandoned-memory");
     expect(fileSystem.readRequests).toHaveLength(readsBefore);
   });
 });

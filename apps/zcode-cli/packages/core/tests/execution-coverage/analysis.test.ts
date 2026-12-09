@@ -94,6 +94,59 @@ describe("analyzeExecutionCoverage", () => {
     );
   });
 
+  it("retains the explicit host and filters empty sibling and parent domains", () => {
+    const report = analyzeExecutionCoverage({
+      request: "Review API coverage for https://api.example.co.uk.",
+      toolCalls: [
+        {
+          toolCallId: "explicit-api-page",
+          toolName: "WebFetch",
+          input: { url: "https://api.example.co.uk/page" },
+          output: {
+            statusCode: 200,
+            body: [
+              "GET https://docs.example.co.uk/v1/catalog?token=private-query-value",
+              "GET https://ui.example.co.uk/assets/app.js",
+              "GET https://empty.example.co.uk/",
+              "GET https://example.co.uk/",
+              "GET https://cdn.example.net/assets/unrelated.js",
+            ].join("\n"),
+          },
+          status: "completed",
+        },
+        {
+          toolCallId: "completed-sibling-request",
+          toolName: "WebFetch",
+          input: { url: "https://status.example.co.uk/" },
+          output: { statusCode: 200 },
+          status: "completed",
+        },
+      ],
+    });
+
+    expect(report.targetHostnames).toEqual(["api.example.co.uk"]);
+    expect(report.businessLines.map(({ rootDomain }) => rootDomain)).toEqual(["example.co.uk"]);
+    expect(report.businessLines[0]?.domains.map(({ hostname }) => hostname)).toEqual([
+      "api.example.co.uk",
+      "docs.example.co.uk",
+      "status.example.co.uk",
+      "ui.example.co.uk",
+    ]);
+    expect(getDomain(report, "docs.example.co.uk").endpoints).toContainEqual({
+      method: "GET",
+      path: "/v1/catalog",
+      parameters: ["token"],
+      tested: false,
+    });
+    expect(getDomain(report, "status.example.co.uk").endpoints).toContainEqual(
+      expect.objectContaining({ method: "GET", path: "/", tested: true }),
+    );
+    expect(getDomain(report, "ui.example.co.uk").scripts).toContainEqual(
+      expect.objectContaining({ path: "/assets/app.js" }),
+    );
+    expect(JSON.stringify(report)).not.toContain("private-query-value");
+  });
+
   it("infers the scope of a URL-less goal from recorded tools and assistant observations", () => {
     const report = analyzeExecutionCoverage({
       request: "Continue the current goal.",
@@ -177,6 +230,35 @@ describe("analyzeExecutionCoverage", () => {
     expect(domain.covered).toBe(false);
     expect(report.hasGaps).toBe(true);
     expect(JSON.stringify(report)).not.toContain("memory-only.example.net");
+  });
+
+  it("does not infer URL-less goal roots from local or unknown tool output", () => {
+    const report = analyzeExecutionCoverage({
+      request: "Continue the current goal.",
+      goalObjective: "/goal Review this site's API coverage.",
+      toolCalls: [
+        {
+          toolCallId: "accepted-goal-request",
+          toolName: "WebFetch",
+          input: { url: "https://api.example.test/v1/health" },
+          output: { statusCode: 200, body: "DNS aliases include empty-shell.example.edu." },
+          status: "completed",
+        },
+        ...["Read", "Grep", "Glob", "unrecognized_tool"].map((toolName) => ({
+          toolCallId: toolName,
+          toolName,
+          input: {},
+          output: "GET https://old.separate.test/v1/catalog",
+          status: "completed" as const,
+        })),
+      ],
+    });
+
+    expect(report.businessLines.map(({ rootDomain }) => rootDomain)).toEqual(["example.test"]);
+    expect(report.businessLines[0]?.domains.map(({ hostname }) => hostname)).toEqual([
+      "api.example.test",
+    ]);
+    expect(report.businessLines.some(({ rootDomain }) => rootDomain === "example.edu")).toBe(false);
   });
 
   it("excludes a CODE_TASK goal whose objective begins with /goal", () => {
@@ -586,7 +668,7 @@ describe("analyzeExecutionCoverage", () => {
     expect(JSON.stringify(report)).not.toContain("script-private-value");
   });
 
-  it("counts only completed same-business-line API query and body names as script references", () => {
+  it("counts only completed target-host API query and body names as script references", () => {
     const report = analyzeExecutionCoverage({
       request:
         "Review API coverage for https://api.example.co.uk and https://other.github.io, including the script at https://ui.example.co.uk/assets/app.js.",
@@ -654,7 +736,7 @@ describe("analyzeExecutionCoverage", () => {
           "pendingOnly",
           "rendered",
         ],
-        unreferencedParameters: ["missing", "otherRoot", "pendingOnly", "rendered"],
+        unreferencedParameters: ["category", "missing", "otherRoot", "pendingOnly", "rendered"],
       },
     ]);
   });

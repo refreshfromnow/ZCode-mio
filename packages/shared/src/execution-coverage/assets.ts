@@ -1,9 +1,22 @@
 import { parse } from "tldts";
+import type { DomainCoverage } from "./types.js";
 
 const METHOD = /\b(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\s*$/i;
 const DOC_PATH =
   /(?:^|\/)(?:(?:swagger(?:-ui)?|openapi|api-docs)(?:\.(?:json|ya?ml|html))?|graphql|graphiql|actuator)(?:\/|$)/i;
-const SCRIPT_PATH = /\.m?js$/i;
+const SCRIPT_PATH =
+  /\.m?js(?:\.map)?$|\/(?:chunks?|bundles?)\/[^.?#]+$|\/(?:chunk|bundle)(?:[-_][\w-]+)?$/i;
+const PASSIVE_CONFIG_PATH =
+  /(?:^|\/)[\w.-]*?(?:config|env|settings|manifest|runtime)[\w.-]*\.json$/i;
+const CONFIG_FIELD =
+  /(?:(?:VITE_|NEXT_PUBLIC_|REACT_APP_)?(?:(?:api|app|secret|private)[_-]?key|client[_-]?(?:id|secret)|access[_-]?key(?:[_-]?(?:id|secret))?|(?:(?:access|refresh|id|auth)[_-]?)?token|sentry(?:[_-]?(?:dsn|environment|release|auth[_-]?token))?|dsn|env(?:ironment)?|node_env|(?:api[_-]?)?base[_-]?url|api[_-]?url)|password|secret)/i;
+const CONFIG_ASSIGNMENT = new RegExp(
+  String.raw`(?<![\w$?&-])["']?(?:` +
+    CONFIG_FIELD.source +
+    String.raw`|credentials?|(?:proxy-)?authorization|(?:set-)?cookie|x-api-key|x-auth-token)["']?(?:\s*\])?\s*[:：=]\s*`,
+  "gi",
+);
+const CONFIG_NAME = new RegExp("^(?:" + CONFIG_FIELD.source + ")$", "i");
 const URL_TOKEN =
   /(?<![A-Za-z0-9_@./-])(?:https?:\/\/[^\s"'`<>，。；、（）]+|(?:[a-z0-9][a-z0-9-]*\.)+[a-z][a-z0-9-]+\.*(?::\d+)?(?:\/[^\s"'`<>，。；、（）]*)?)/gi;
 const REVIEW =
@@ -86,7 +99,7 @@ function hasReviewIntent(request: string): boolean {
 
 export function goalCoverageTargets(objective: string): URL[] {
   if (isCodeTask(objective)) return [];
-  return absoluteReferences(objective)
+  return absoluteReferences(discoveryText(objective))
     .map(({ url }) => url)
     .filter((url) => rootDomain(url.hostname));
 }
@@ -113,6 +126,50 @@ export function isScript(pathname: string): boolean {
   return SCRIPT_PATH.test(pathname);
 }
 
+export function isPassiveConfig(pathname: string): boolean {
+  return PASSIVE_CONFIG_PATH.test(pathname);
+}
+
+export function scriptConfigNames(input: string | Record<string, unknown>): Set<string> {
+  const names = new Set<string>();
+  if (typeof input !== "string") {
+    const queue: { value: unknown; depth: number }[] = [{ value: input, depth: 0 }];
+    const visited = new Set<object>();
+    while (queue.length) {
+      const { value, depth } = queue.pop()!;
+      if (!value || typeof value !== "object" || depth > 4 || visited.has(value)) continue;
+      visited.add(value);
+      if (Array.isArray(value)) {
+        for (const item of value) queue.push({ value: item, depth: depth + 1 });
+        continue;
+      }
+      for (const [key, child] of Object.entries(value)) {
+        if (/^(?:headers|requestHeaders|responseHeaders)$/i.test(key)) continue;
+        if (CONFIG_NAME.test(key)) names.add(key);
+        if (child && typeof child === "object") queue.push({ value: child, depth: depth + 1 });
+      }
+    }
+    return names;
+  }
+  const code = withoutStringValues(input);
+  for (const match of code.matchAll(/\b([a-z_$][\w$-]*)["']?(?:\s*\])?\s*(?=[:=.])/gi)) {
+    if (CONFIG_NAME.test(match[1]!)) names.add(match[1]!);
+  }
+  for (const match of code.matchAll(/\b(?:import\.meta|process)\.env(?:\.([a-z_$][\w$]*))?/gi)) {
+    names.add("env");
+    if (match[1] && (CONFIG_NAME.test(match[1]) || match[1] === "MODE")) names.add(match[1]);
+  }
+  return names;
+}
+
+function inlineScriptConfigNames(html: string): Set<string> {
+  const names = new Set<string>();
+  for (const match of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    for (const key of scriptConfigNames(match[1]!)) names.add(key);
+  }
+  return names;
+}
+
 export function isDocumentation(pathname: string): boolean {
   return DOC_PATH.test(pathname);
 }
@@ -135,12 +192,211 @@ export type AddReference = (
   method: string,
   url: URL,
   parameters?: Iterable<string>,
-  origin?: "openapi" | "request",
-  rawPath?: string,
+  options?: { origin?: "openapi" | "request"; rawPath?: string; intelClues?: Iterable<string> },
 ) => void;
 
 export function endpointPath(pathname: string): string {
   return pathname.replace(/%7B([\w.-]+)%7D/gi, "{$1}");
+}
+
+export function displayCoveragePath(
+  pathname: string,
+  domains: readonly DomainCoverage[] = [],
+): string {
+  const path = endpointPath(pathname)
+    .replace(/;[^/]*/g, "")
+    .replace(
+      /(\/(?:(?:(?:access|refresh|id|auth)[_-]?)?token|(?:reset[_-]?)?password|(?:client[_-]?)?secret|(?:api|app|secret|access)[_-]?key|session[_-]?id)\/)(?!\{)[^/]+/gi,
+      "$1{value}",
+    );
+  if (!domains.length) return path;
+  const parts = path.split("/");
+  const templates = domains.flatMap((domain) =>
+    domain.endpoints
+      .filter((entry) => entry.path.includes("{"))
+      .map((entry) => entry.path.split("/"))
+      .filter((segments) => matchesPathTemplate(segments, parts)),
+  );
+  return maskPathParameters(parts, templates);
+}
+
+export function matchesPathTemplate(template: string[], actual: string[]): boolean {
+  return (
+    template.length === actual.length &&
+    template.every(
+      (segment, i) =>
+        segment === actual[i] || (/^\{[\w.-]+\}$/.test(segment) && Boolean(actual[i])),
+    )
+  );
+}
+
+export function maskPathParameters(parts: string[], templates: readonly string[][]): string {
+  const visible = [...parts];
+  for (const segments of templates)
+    segments.forEach((part, i) => {
+      if (/^\{[\w.-]+\}$/.test(part)) visible[i] = part;
+    });
+  return visible.join("/");
+}
+
+export function displayCoverageUrl(url: URL, domains: readonly DomainCoverage[] = []): string {
+  return (
+    url.origin +
+    displayCoveragePath(
+      url.pathname,
+      domains.filter((item) => item.hostname === url.hostname),
+    )
+  );
+}
+
+const PRIVATE_HEADER =
+  /\b(proxy-authorization|authorization|set-cookie|cookie|x-api-key|x-auth-token)\s*[:=][^\r\n]*(?:\r?\n[ \t]+[^\r\n]*)*/gi;
+
+const JS_STRING = /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/g;
+const DATA_CALL =
+  /(?:JSON\.stringify|(?:new\s+)?URLSearchParams|(?:searchParams|params|formData|headers)\s*\.\s*(?:set|append)|setRequestHeader)\s*\(/i;
+const PAYLOAD_FIELD =
+  /(?<![\w$?&-])(?:(?:(?:request|response)\s+)?body|payload|headers|data(?=["']?\s*:)|响应正文|响应体|请求正文|请求体)["']?\s*[:：=]\s*/i;
+const DATA_PREFIX = new RegExp("^(?:" + DATA_CALL.source + ")", "i");
+
+function withoutStringValues(text: string): string {
+  return text.replace(JS_STRING, (literal, offset: number) =>
+    /^["'][\w$.-]+["']$/.test(literal) &&
+    /^\s*(?::|\]\s*[:=])/.test(text.slice(offset + literal.length))
+      ? literal
+      : '""',
+  );
+}
+
+function expressionEnd(text: string, start: number): number {
+  let depth = 0;
+  let quote = "";
+  for (let index = start; index < text.length; index++) {
+    const char = text[index]!;
+    if (quote) {
+      if (char === "\\") index++;
+      else if (char === quote) {
+        quote = "";
+        if (!depth) return index + 1;
+      }
+    } else if (/["'\x60]/.test(char)) quote = char;
+    else if (char === "{" || char === "[" || char === "(") depth++;
+    else if (char === "}" || char === "]" || char === ")") {
+      if (--depth === 0) return index + 1;
+    } else if (text.startsWith("/*", index)) {
+      const end = text.indexOf("*/", index + 2);
+      if (end < 0) return text.length;
+      index = end + 1;
+    } else if (text.startsWith("//", index)) {
+      const end = text.indexOf("\n", index + 2);
+      if (end < 0) return text.length;
+      index = end;
+    }
+  }
+  return text.length;
+}
+
+function withoutConfigValues(text: string): string {
+  const pieces: string[] = [];
+  let previous = 0;
+  for (const match of text.matchAll(CONFIG_ASSIGNMENT)) {
+    if (match.index < previous) continue;
+    const start = match.index + match[0].length;
+    let end = start;
+    do {
+      if (/^[{[("'\x60]/.test(text.charAt(end))) end = expressionEnd(text, end);
+      else end += /^[^\s,;}\])"'<>]+/.exec(text.slice(end))?.[0].length ?? 0;
+      const plus = /^[ \t]*\+[ \t]*/.exec(text.slice(end));
+      if (!plus) break;
+      end += plus[0].length;
+    } while (end < text.length);
+    pieces.push(text.slice(previous, start), "[redacted]");
+    previous = end;
+  }
+  pieces.push(text.slice(previous));
+  return pieces.join("");
+}
+
+function requestNamesOnly(call: string): string {
+  if (/^(?:headers|formData|setRequestHeader)\b/i.test(call)) return "null";
+  if (/^(?:params|searchParams)\b/i.test(call)) {
+    const name = /\(\s*["']([\w.[\]-]+)["']\s*,/.exec(call)?.[1];
+    return name ? "params.get(" + JSON.stringify(name) + ")" : "null";
+  }
+  const keys = [...parameterNames(withoutStringValues(call))];
+  return "JSON.stringify({" + keys.map((name) => JSON.stringify(name) + ":0").join(",") + "})";
+}
+
+function withoutPayloadValues(text: string, keepParameterNames: boolean): string {
+  const fields = new RegExp(PAYLOAD_FIELD.source + "|\\b" + DATA_CALL.source, "gi");
+  const pieces: string[] = [];
+  let previous = 0;
+  for (let match = fields.exec(text); match; match = fields.exec(text)) {
+    const property = /[:：=]/.test(match[0]);
+    const start = property ? fields.lastIndex : match.index;
+    const call = DATA_PREFIX.exec(text.slice(start));
+    let end: number;
+    let replacement = "[redacted]";
+    if (call) {
+      end = expressionEnd(text, start + call[0].length - 1);
+      // 保留参数名，避免把正文、请求头或查询值中的 URL 误认为资源。
+      if (keepParameterNames) replacement = requestNamesOnly(text.slice(start, end));
+    } else if (/^[{[("'\x60]/.test(text.slice(start, start + 1))) {
+      end = expressionEnd(text, start);
+    } else {
+      const newline = text.indexOf("\n", start);
+      end = newline < 0 ? text.length : newline;
+    }
+    pieces.push(text.slice(previous, start), replacement);
+    fields.lastIndex = end;
+    previous = end;
+  }
+  pieces.push(text.slice(previous));
+  return pieces.join("");
+}
+
+function discoveryText(text: string): string {
+  // 配置值本身可能形似脚本路径或 URL。先去除值，再识别资产。
+  return withoutPayloadValues(withoutConfigValues(text.replace(PRIVATE_HEADER, "")), true);
+}
+
+export function redactCoverageNote(text: string, domains: readonly DomainCoverage[] = []): string {
+  // 先删除整段请求头和正文，再处理 URL 与独立赋值，避免带空格的值残留。
+  const note = withoutConfigValues(text.replace(PRIVATE_HEADER, "$1: [redacted]")).replace(
+    /((?:\b(?:request|response)\s+)?\bbody|\bpayload|\bheaders|\bdata|响应正文|响应体|请求正文|请求体)\s*[:：=][^\r\n]*/gi,
+    "$1: [redacted]",
+  );
+  return withoutPayloadValues(note, false)
+    .replace(/[{[]\s*["'][\s\S]*/g, "[redacted]")
+    .replace(/<(?:!doctype|html|body|pre|script)\b[\s\S]*/gi, "[redacted]")
+    .replace(
+      /(["'][\w.-]+["']\s*:\s*)(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[^\s,}\]]+)/g,
+      "$1[redacted]",
+    )
+    .replace(/\b(?:Bearer|Basic)\s+[^\s,;"']+/gi, "[redacted]")
+    .replace(URL_TOKEN, (value) => {
+      const token = cleanToken(value);
+      const hasScheme = /^https?:\/\//i.test(token);
+      if (!hasScheme && !token.includes("/")) return value;
+      const url = httpUrl(hasScheme ? token : "https://" + token);
+      if (!url) return "[URL]";
+      const address = displayCoverageUrl(url, domains);
+      return (hasScheme ? address : address.slice("https://".length)) + value.slice(token.length);
+    })
+    .replace(
+      /(^|[\s("'\x60])(\/(?!\/)[^\s"'\x60<>，。；、（）]*)/g,
+      (_match, prefix: string, value: string) => {
+        const token = cleanToken(value);
+        const path = token.split(/[?#]/, 1)[0]!;
+        return prefix + displayCoveragePath(path, domains) + value.slice(token.length);
+      },
+    )
+    .replace(
+      /([\w.[\]-]+)\s*=\s*(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60|[^\s&,;'"<>]+)/g,
+      "$1=[redacted]",
+    )
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 export function observeText(
@@ -149,7 +405,16 @@ export function observeText(
   add: AddReference,
   fallback?: URL,
   targetRoots?: ReadonlySet<string>,
+  passiveMode: false | "script" | "config" | "html" = false,
 ): void {
+  const passiveScript = passiveMode === "script";
+  const intelClues =
+    passiveMode === "script" || passiveMode === "config"
+      ? scriptConfigNames(text)
+      : passiveMode === "html" && /<script\b/i.test(text)
+        ? inlineScriptConfigNames(text)
+        : undefined;
+  text = discoveryText(text);
   const references = absoluteReferences(text);
   const matching = targetRoots
     ? references.filter(({ url }) => targetRoots.has(rootDomain(url.hostname) ?? ""))
@@ -198,10 +463,23 @@ export function observeText(
       if (url) add(match[1]!.toUpperCase(), url);
     }
     for (const match of text.matchAll(
-      /(?:src\s*=\s*|(?:import|from)\s*)["']([^"']+\.m?js(?:\?[^"']*)?)["']/gi,
+      /(?:\b(?:src|href)\s*=\s*|\b(?:from\s*|import\s*(?:\(\s*)?|require\s*\(\s*))["']([^"'\s\\]+)["']/gi,
     )) {
       const url = httpUrl(match[1]!, base);
-      if (url) add("GET", url);
+      if (url && isScript(url.pathname)) add("GET", url);
+    }
+    for (const match of text.matchAll(/\/\/[#@]\s*sourceMappingURL=([^\s"'<>]+)/g)) {
+      const url = httpUrl(match[1]!, base);
+      if (url && isScript(url.pathname)) add("GET", url);
+    }
+    if (passiveScript) {
+      // 打包器的分块清单也可使用相对路径字符串数组。
+      for (const match of text.matchAll(
+        /(?:\[|,)\s*["']((?:(?:\.{0,2}\/)|(?:assets|static|chunks|bundles)\/)[^\s"'\\]+)["'](?=\s*[,\]])/gi,
+      )) {
+        const url = httpUrl(match[1]!, base);
+        if (url && isScript(url.pathname)) add("GET", url);
+      }
     }
   }
   const scripts = references.filter(({ url }) => isScript(url.pathname));
@@ -211,5 +489,11 @@ export function observeText(
       : scripts.length === 1
         ? scripts[0]?.url
         : undefined;
-  if (script) add("GET", script, [...scriptParams, ...parameterNames(text)]);
+  if (script) {
+    add("GET", script, [...scriptParams, ...parameterNames(text)], {
+      intelClues: source === script ? intelClues : undefined,
+    });
+  } else if (source && intelClues?.size) {
+    add("GET", source, [], { intelClues });
+  }
 }

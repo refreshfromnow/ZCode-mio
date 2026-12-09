@@ -10,6 +10,8 @@ const assessmentTerms = [
   /HTTP/i,
   /parameter/i,
   /OpenAPI/i,
+  /other hosts under the same root domain separately as passive intelligence only/i,
+  /excluding their endpoints and checks from coverage targets and off-target test actions/i,
   /unknown|not yet known|unverified|not verified/i,
   /\[Fact:/,
   /\[Intent:/,

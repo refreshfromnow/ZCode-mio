@@ -25,3 +25,19 @@ export const recordedApiReview = analyzeExecutionCoverage({
     },
   ],
 });
+
+export const historicalApiReport = analyzeExecutionCoverage(
+  {
+    request: goalObjective,
+    toolCalls: [
+      {
+        toolCallId: "document-response",
+        toolName: "WebFetch",
+        input: { url: "https://api.example.test/openapi.json" },
+        output: { status: 404 },
+        status: "completed",
+      },
+    ],
+  },
+  "transcript",
+);

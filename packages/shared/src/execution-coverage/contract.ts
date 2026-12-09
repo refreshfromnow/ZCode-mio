@@ -11,4 +11,6 @@ export {
   reviewTargets as executionCoverageTargets,
   goalCoverageTargets,
   isExecutionCoverageGoal,
+  redactCoverageNote,
+  displayCoverageUrl,
 } from "./assets.js";

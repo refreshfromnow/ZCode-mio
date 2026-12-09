@@ -25,9 +25,17 @@ export interface EndpointCoverage {
 
 export interface DomainCoverage {
   hostname: string;
+  /** Older reports without a role describe coverage targets. */
+  role?: "target" | "intel";
   checks: { http: boolean; parameterBoundary: boolean; openApi: boolean };
   endpoints: EndpointCoverage[];
-  scripts: { path: string; parameters: string[]; unreferencedParameters: string[] }[];
+  scripts: {
+    path: string;
+    parameters: string[];
+    unreferencedParameters: string[];
+    /** Configuration key names observed in this script. */
+    intelClues?: string[];
+  }[];
   covered: boolean;
 }
 

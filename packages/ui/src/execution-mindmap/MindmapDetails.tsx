@@ -3,7 +3,40 @@ import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button.js";
 import type { IntlInstance } from "@/i18n/IntlProvider.js";
 import type { DomainCoverage } from "@zcode/shared/execution-coverage";
-import { checks, message, type MapNode } from "./tree.js";
+import { checks, message, orderedEndpoints, type MapNode } from "./tree.js";
+
+function IntelDetails({ domain, intl }: { domain: DomainCoverage; intl: IntlInstance }) {
+  return (
+    <section data-testid="mindmap-intel-details">
+      <h3 className="mb-2 text-ui-base font-semibold">{message(intl, "intelScripts")}</h3>
+      {domain.scripts.length ? (
+        <ul className="divide-y divide-border">
+          {domain.scripts.map((script) => (
+            <li key={script.path} className="space-y-1.5 py-2 text-ui-caption">
+              <p className="break-all font-mono">{script.path}</p>
+              <dl className="space-y-1.5 text-foreground-subtle">
+                {script.parameters.length > 0 && (
+                  <div>
+                    <dt>{message(intl, "intelParameters")}</dt>
+                    <dd className="break-words font-mono">{script.parameters.join(", ")}</dd>
+                  </div>
+                )}
+                {!!script.intelClues?.length && (
+                  <div>
+                    <dt>{message(intl, "intelKeys")}</dt>
+                    <dd className="break-words font-mono">{script.intelClues.join(", ")}</dd>
+                  </div>
+                )}
+              </dl>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-ui-caption text-foreground-subtle">{message(intl, "noScripts")}</p>
+      )}
+    </section>
+  );
+}
 
 function DomainDetails({ domain, intl }: { domain: DomainCoverage; intl: IntlInstance }) {
   const t = (key: string) => message(intl, key);
@@ -84,13 +117,20 @@ function DomainDetails({ domain, intl }: { domain: DomainCoverage; intl: IntlIns
           </table>
         </div>
         <ul className="mt-2 divide-y divide-border">
-          {domain.endpoints.map((endpoint) => (
+          {orderedEndpoints(domain).map((endpoint) => (
             <li
               key={endpoint.method + " " + endpoint.path}
               className="flex items-baseline gap-2 py-1.5 text-ui-caption"
             >
               <span className="shrink-0 font-medium">{endpoint.method}</span>
-              <span className="min-w-0 flex-1 break-all font-mono">{endpoint.path}</span>
+              <span className="min-w-0 flex-1 break-all font-mono">
+                {endpoint.path}
+                {endpoint.parameters.length > 0 && (
+                  <span className="block text-foreground-subtle">
+                    {endpoint.parameters.join(", ")}
+                  </span>
+                )}
+              </span>
               <span className="shrink-0 text-foreground-subtle">
                 {t(endpoint.tested ? "tested" : "untested")}
               </span>
@@ -112,6 +152,7 @@ export function MindmapDetails({
   close(): void;
 }) {
   const panel = useRef<HTMLElement>(null);
+  const title = message(intl, node.kind === "intel-domain" ? "intelDetails" : "details");
   useEffect(() => {
     const opener = document.activeElement;
     panel.current?.focus({ preventScroll: true });
@@ -135,12 +176,12 @@ export function MindmapDetails({
           close();
         }
       }}
-      aria-label={message(intl, "details")}
+      aria-label={title}
       data-testid="execution-mindmap-details"
       className="absolute inset-y-0 right-0 z-10 flex w-72 max-w-full flex-col overflow-auto border-l border-border bg-background shadow-md @min-[52rem]/mindmap:static @min-[52rem]/mindmap:shrink-0 @min-[52rem]/mindmap:shadow-none"
     >
       <header className="flex items-center justify-between border-b border-border px-3 py-2">
-        <h2 className="text-ui-base font-semibold">{message(intl, "details")}</h2>
+        <h2 className="text-ui-base font-semibold">{title}</h2>
         <Button variant="ghost" size="icon-md" aria-label={message(intl, "close")} onClick={close}>
           <X />
         </Button>
@@ -157,7 +198,12 @@ export function MindmapDetails({
             )}
           </div>
         </div>
-        {node.domain && <DomainDetails domain={node.domain} intl={intl} />}
+        {node.domain &&
+          (node.kind === "intel-domain" ? (
+            <IntelDetails domain={node.domain} intl={intl} />
+          ) : (
+            <DomainDetails domain={node.domain} intl={intl} />
+          ))}
       </div>
     </aside>
   );

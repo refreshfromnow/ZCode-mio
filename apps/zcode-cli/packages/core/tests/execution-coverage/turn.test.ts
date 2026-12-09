@@ -406,9 +406,12 @@ describe("execution coverage continuation in a runtime turn", () => {
     expect(summary).not.toContain("verifier.example.net");
     expect(summary).not.toContain("in text only");
     expect(summary).toContain("continue in this turn using the available tools");
-    expect(summary).toContain("cross-combine unreferenced JS parameter names");
-    expect(summary).toContain("record [Fact: ...]");
-    expect(summary).toContain("close any resolved [Intent: ...] with [Concluded: ...]");
+    expect(summary).toContain("cross-combining unreferenced JS parameter names");
+    expect(summary).toContain("strictly to the user's specified target hosts");
+    expect(summary).toContain("passive intelligence sources only");
+    expect(summary).toContain("do not test or fuzz off-target hosts");
+    expect(summary).toContain("[Fact: ...]");
+    expect(summary).toContain("[Concluded: ...]");
     expect(summary).toContain("Remaining coverage continuations: 4");
     expect(localToolExecutions()).toBe(0);
   });
@@ -455,7 +458,18 @@ describe("execution coverage continuation in a runtime turn", () => {
         return JSON.stringify({ statusCode: 200 });
       },
       responses: [
-        textResult("Initial summary before checks."),
+        textResult(
+          [
+            "Initial summary before checks.",
+            "Passive bundle: https://sentry.goal.example.test/assets/app.mjs",
+            'import "./runtime.mjs";',
+            "//# sourceMappingURL=./app.js.map",
+            'import "/chunks/runtime";',
+            'new URL(location.href).searchParams.get("passiveOnly");',
+            'fetch("/v1/not-tested?passiveOnly=1");',
+            'const config = { SENTRY_DSN: "PRIVATE_SENTRY_VALUE" };',
+          ].join("\n"),
+        ),
         {
           finishReason: "tool-calls",
           text: "",
@@ -498,6 +512,14 @@ describe("execution coverage continuation in a runtime turn", () => {
     expect(requests[3]!.tools?.length).toBeGreaterThan(0);
     const notices = coverageNotices(store);
     expect(notices).toHaveLength(2);
+    const noticeBodies = notices.map((message: any) => noticeText(store, message));
+    const targetGapSections = noticeBodies.map(
+      (body) => body.split("Same-business-line passive intel", 1)[0]!,
+    );
+    expect(targetGapSections.join("\n")).not.toContain("sentry.goal.example.test");
+    expect(noticeBodies.join("\n")).not.toContain("/v1/not-tested");
+    expect(noticeBodies.join("\n")).not.toContain("PRIVATE_SENTRY_VALUE");
+    expect(noticeBodies.join("\n")).toContain("sentry.goal.example.test");
     expect(
       notices.map((message: any) => remainingCoverageCounts(noticeText(store, message)).at(-1)),
     ).toEqual(["4", "3"]);
