@@ -1,32 +1,42 @@
-import type { DomainCoverage, ExecutionCoverage, ExecutionCoverageInput } from "./types.js";
+import type {
+  ArtifactSourceKind,
+  DomainCoverage,
+  EndpointCoverage,
+  EndpointTestRecord,
+  ExecutionCoverage,
+  ExecutionCoverageInput,
+  LocalArtifactCoverage,
+} from "./types.js";
 import {
+  artifactKind,
   commandGoal,
   continuesCoverageReview,
   displayCoveragePath,
   endpointPath,
   goalCoverageTargets,
-  httpUrl,
+  hasReviewIntent,
+  hasReverseIntent,
   isCodeTask,
-  isDocumentation,
   isExecutionCoverageGoal,
   isPassiveConfig,
   isRegistrableHost,
   isScript,
-  matchesPathTemplate,
   maskPathParameters,
+  matchesPathTemplate,
   observeText,
-  redactCoverageNote,
   reviewTargets,
   rootDomain,
-  scriptConfigNames,
   type AddReference,
 } from "./assets.js";
+import { applyExclusions, reviewNotes } from "./coverage-notes.js";
+import { recordedLocalArtifacts, type ArtifactRecord } from "./local-artifacts.js";
+import { observeOutput, observeResourceXml, type ArtifactMetadata } from "./observations.js";
 import {
   bashDiscoveryText,
-  boundaryPairRecorded,
   decodeOutput,
   record,
   requestsFromCall,
+  trimPreview,
   type RecordedRequest,
 } from "./requests.js";
 import { transcriptRequests, transportFailure } from "./transcript.js";
@@ -36,147 +46,35 @@ interface Endpoint {
   path: string;
   documented: boolean;
   parameters: Set<string>;
+  sources: Set<ArtifactSourceKind>;
   tested: boolean;
-  requests: RecordedRequest[];
+  attempts: EndpointTestRecord[];
+}
+
+const MAX_ATTEMPTS_PER_ENDPOINT = 20;
+
+function appendAttempt(target: EndpointTestRecord[], record: EndpointTestRecord): void {
+  if (target.length >= MAX_ATTEMPTS_PER_ENDPOINT) return;
+  target.push(record);
 }
 
 interface Domain {
   hostname: string;
   role: "target" | "intel";
-  http: boolean;
-  openApi: boolean;
+  hasRequest: boolean;
   endpoints: Map<string, Endpoint>;
-  scripts: Map<string, { parameters: Set<string>; intelClues: Set<string> }>;
+  scripts: Map<string, ArtifactMetadata & { kind?: ArtifactSourceKind }>;
   outcomes: { method: string; path: string; result: string }[];
 }
 
-function reviewNotes(
-  input: ExecutionCoverageInput,
-  domains: readonly DomainCoverage[] = [],
-): Pick<ExecutionCoverage, "facts" | "openIntents"> {
-  const facts = new Set<string>();
-  const intents = new Set<string>();
-  const read = (text: string): void => {
-    for (const match of text.matchAll(/\[(Intent|Concluded|Fact):\s*([^\]\r\n]+)\]/gi)) {
-      const value = match[2]!.trim().replace(/\s+/g, " ");
-      if (!value || /^<.*>$/.test(value)) continue;
-      switch (match[1]!.toLowerCase()) {
-        case "intent":
-          intents.add(value);
-          break;
-        case "concluded":
-          intents.delete(value);
-          break;
-        case "fact":
-          facts.add(value);
-          break;
-      }
-    }
-  };
-  if (input.memoryText) read(input.memoryText);
-  for (const message of input.messages ?? []) if (message.role === "assistant") read(message.text);
-  const lastWrite =
-    input.todos === undefined
-      ? input.toolCalls?.findLast(
-          (call) => call.toolName === "TodoWrite" && call.status === "completed",
-        )
-      : undefined;
-  const todos = input.todos ?? record(lastWrite?.input)?.todos;
-  for (const item of Array.isArray(todos) ? todos : []) {
-    const todo = record(item);
-    if (
-      typeof todo?.content === "string" &&
-      (todo.status === "pending" || todo.status === "in_progress")
-    ) {
-      const content = todo.content.trim();
-      if (content) intents.add(content);
-    }
-  }
-  const displayNotes = (values: Set<string>) => [
-    ...new Set([...values].map((value) => redactCoverageNote(value, domains)).filter(Boolean)),
-  ];
-  return { facts: displayNotes(facts), openIntents: displayNotes(intents) };
+function parameterNames(url: URL, names: Iterable<string>): string[] {
+  return [...url.searchParams.keys(), ...names].filter((name) => /^[\w$.[\]-]+$/.test(name));
 }
 
-function observeOutput(
-  output: unknown,
-  source: URL | undefined,
-  add: AddReference,
-  fallback: URL | undefined,
-  targetRoots?: ReadonlySet<string>,
-  passiveMode: false | "script" | "config" | "html" = false,
-): void {
-  const pending: unknown[] = [output];
-  const visited = new Set<object>();
-  while (pending.length) {
-    const value = pending.pop();
-    if (typeof value === "string") {
-      // HTTP 头和 JSON 中可能包含凭据。只读取可导航的头字段与正文中的资产引用。
-      const header = /^HTTP\/[\d.]+[ \t]+\d{3}\b[^\r\n]*(?:\r?\n[^\r\n]+)*\r?\n\r?\n/i.exec(value);
-      if (header) {
-        for (const line of header[0].split(/\r?\n/))
-          if (/^(?:location|link):/i.test(line))
-            observeText(line, source, add, fallback, targetRoots);
-        pending.push(value.slice(header[0].length));
-        continue;
-      }
-      const decoded = decodeOutput(value);
-      if (typeof decoded === "string")
-        observeText(decoded, source, add, fallback, targetRoots, passiveMode);
-      else pending.push(decoded);
-      continue;
-    }
-    if (value === null || typeof value !== "object" || visited.has(value)) continue;
-    visited.add(value);
-    const data = record(value);
-    if ((passiveMode === "script" || passiveMode === "config") && source && data) {
-      const keys = scriptConfigNames(data);
-      if (keys.size) add("GET", source, [], { intelClues: keys });
-    }
-    const paths = data && record(data.paths);
-    const documentBase = source ?? fallback;
-    if (paths && documentBase && (data.openapi || data.swagger)) {
-      const servers = Array.isArray(data.servers)
-        ? data.servers.flatMap((server) => {
-            const value = record(server)?.url;
-            if (typeof value !== "string" || value.includes("{")) return [];
-            const url = httpUrl(value, documentBase);
-            return url ? [url] : [];
-          })
-        : [new URL("/", documentBase)];
-      for (const [path, item] of Object.entries(paths)) {
-        const operations = record(item);
-        if (!path.startsWith("/") || path.startsWith("//") || !operations) continue;
-        for (const [method, operation] of Object.entries(operations)) {
-          if (!/^(?:get|head|put|post|patch|delete|options)$/i.test(method)) continue;
-          const params = [operations.parameters, record(operation)?.parameters].flatMap((list) =>
-            Array.isArray(list)
-              ? list
-                  .map((param) => record(param)?.name)
-                  .filter((name): name is string => typeof name === "string")
-              : [],
-          );
-          for (const server of servers) {
-            const url = httpUrl(server.pathname.replace(/\/$/, "") + path, server);
-            if (url) add(method.toUpperCase(), url, params, { origin: "openapi" });
-          }
-        }
-      }
-    }
-    if (Array.isArray(value)) for (const item of value) pending.push(item);
-    else
-      for (const [key, child] of Object.entries(value)) {
-        if (
-          /^(?:stdout|result|content|body|text|html|snapshot|url|urls|href|src|links|scripts|finalUrl|redirectUrl)$/i.test(
-            key,
-          )
-        )
-          pending.push(child);
-      }
-  }
-}
-
-function matchDocumentedRoutes(entries: Endpoint[]): Map<Endpoint, Endpoint> {
+function matchDocumentedRoutes(
+  entries: Endpoint[],
+  referenced: Set<string>,
+): Map<Endpoint, Endpoint> {
   const aliases = new Map<Endpoint, Endpoint>();
   const templates = entries
     .filter((entry) => entry.documented && /(?:^|\/)\{[\w.-]+\}(?:\/|$)/.test(entry.path))
@@ -185,14 +83,13 @@ function matchDocumentedRoutes(entries: Endpoint[]): Map<Endpoint, Endpoint> {
   for (const actual of entries) {
     if (actual.documented) continue;
     const parts = actual.path.split("/");
-    const matchingPaths = templates.filter(({ segments }) => matchesPathTemplate(segments, parts));
-    const matches = matchingPaths.filter(({ entry }) => entry.method === actual.method);
+    const paths = templates.filter(({ segments }) => matchesPathTemplate(segments, parts));
+    const matches = paths.filter(({ entry }) => entry.method === actual.method);
     if (matches.length !== 1) {
-      // 模板有歧义时隐藏可能的路径参数，保留每条原始请求独立的检查状态。
-      if (matchingPaths.length)
+      if (paths.length)
         actual.path = maskPathParameters(
           parts,
-          matchingPaths.map(({ segments }) => segments),
+          paths.map(({ segments }) => segments),
         );
       continue;
     }
@@ -200,25 +97,17 @@ function matchDocumentedRoutes(entries: Endpoint[]): Map<Endpoint, Endpoint> {
     aliases.set(actual, entry);
     entry.tested ||= actual.tested;
     for (const name of actual.parameters) entry.parameters.add(name);
-    for (const request of actual.requests) {
-      const parameters = new Map(request.parameters);
-      segments.forEach((segment, i) => {
-        if (/^\{[\w.-]+\}$/.test(segment))
-          parameters.set("path:" + segment.slice(1, -1), parts[i]!);
-      });
-      entry.requests.push({ ...request, parameters });
-    }
+    for (const source of actual.sources) entry.sources.add(source);
+    for (const attempt of actual.attempts) appendAttempt(entry.attempts, attempt);
+    if (actual.tested)
+      for (const segment of segments)
+        if (/^\{[\w.-]+\}$/.test(segment)) referenced.add(segment.slice(1, -1));
   }
   return aliases;
 }
 
-function summarize(
-  domain: Domain,
-  requestedNames: ReadonlySet<string>,
-  facts: Set<string>,
-): DomainCoverage {
-  const entries = [...domain.endpoints.values()];
-  const aliases = matchDocumentedRoutes(entries);
+function summarize(domain: Domain, referenced: Set<string>, facts: Set<string>): DomainCoverage {
+  const aliases = matchDocumentedRoutes([...domain.endpoints.values()], referenced);
   for (const { method, path, result } of domain.outcomes) {
     const endpoint = domain.endpoints.get(method + " " + path);
     const publicPath = displayCoveragePath(
@@ -226,51 +115,55 @@ function summarize(
     );
     facts.add(method + " " + domain.hostname + publicPath + " -> " + result);
   }
-  const checks = {
-    http: domain.http,
-    parameterBoundary: entries.some((endpoint) => boundaryPairRecorded(endpoint.requests)),
-    openApi: domain.openApi,
-  };
-  // 多个路径在隐藏会话标识后可能相同。保留未测状态，并为界面提供唯一节点。
-  const routes = new Map<string, Pick<Endpoint, "method" | "path" | "tested" | "parameters">>();
-  for (const entry of entries) {
+  const routes = new Map<string, Endpoint>();
+  for (const entry of domain.endpoints.values()) {
     if (aliases.has(entry)) continue;
     const path = displayCoveragePath(entry.path);
     const key = entry.method + " " + path;
-    const route = routes.get(key);
-    if (route) {
-      route.tested &&= entry.tested;
-      for (const name of entry.parameters) route.parameters.add(name);
-    } else
-      routes.set(key, {
-        method: entry.method,
-        path,
-        tested: entry.tested,
-        parameters: new Set(entry.parameters),
-      });
+    const existing = routes.get(key);
+    if (existing) {
+      existing.tested &&= entry.tested;
+      for (const name of entry.parameters) existing.parameters.add(name);
+      for (const kind of entry.sources) existing.sources.add(kind);
+      for (const attempt of entry.attempts) appendAttempt(existing.attempts, attempt);
+    } else routes.set(key, { ...entry, path, attempts: [...entry.attempts] });
   }
   const endpoints = [...routes.values()]
-    .map((entry) => ({ ...entry, parameters: [...entry.parameters].sort() }))
-    .sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
-  const scripts = [...domain.scripts]
-    .map(([path, { parameters, intelClues }]) => ({
+    .map(({ method, path, parameters, tested, sources, attempts }) => ({
+      method,
       path,
       parameters: [...parameters].sort(),
-      unreferencedParameters: [...parameters].filter((name) => !requestedNames.has(name)).sort(),
+      tested,
+      ...(sources.size ? { sources: [...sources].sort() } : {}),
+      ...(attempts.length ? { attempts } : {}),
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+  const scripts = [...domain.scripts]
+    .map(([path, { kind, parameters, intelClues }]) => ({
+      path,
+      ...(kind && { kind }),
+      parameters: [...parameters].sort(),
+      unreferencedParameters: [],
       ...(intelClues.size ? { intelClues: [...intelClues].sort() } : {}),
     }))
     .sort((a, b) => a.path.localeCompare(b.path));
-  const covered = Object.values(checks).every(Boolean) && endpoints.every(({ tested }) => tested);
-  return { hostname: domain.hostname, role: domain.role, checks, endpoints, scripts, covered };
+  return { hostname: domain.hostname, role: domain.role, endpoints, scripts, covered: true };
 }
 
 export function isExecutionCoverageRequest(request: string): boolean {
   const goal = commandGoal(request);
   if (goal !== undefined) return isExecutionCoverageGoal(goal);
-  return continuesCoverageReview(request) || reviewTargets(request).length > 0;
+  return (
+    continuesCoverageReview(request) ||
+    reviewTargets(request).length > 0 ||
+    hasReverseIntent(request)
+  );
 }
 
 interface ObservedCall {
+  toolName: string;
+  command?: string;
+  browser: boolean;
   requests: RecordedRequest[];
   source?: URL;
   output: unknown;
@@ -292,41 +185,14 @@ function observedGoalTargets(
   for (const { requests, source, output, discoveryText } of calls) {
     for (const request of requests) collect(request.method, request.url);
     if (discoveryText) observeText(discoveryText, undefined, collect);
-    observeOutput(output, source, collect, undefined);
+    observeOutput(output, source, collect);
   }
   return [...origins.values()];
 }
 
-export function analyzeExecutionCoverage(
-  input: ExecutionCoverageInput,
-  view: "review" | "transcript" = "transcript",
-): ExecutionCoverage {
-  let targets = reviewTargets(input.request);
-  const goalObjective = isCodeTask(input.request) ? undefined : input.goalObjective;
-  const objective = goalObjective ?? commandGoal(input.request);
-  const goalTargets = objective ? goalCoverageTargets(objective) : [];
-  if (goalObjective) targets.push(...goalTargets);
-  const inferTargets =
-    !goalTargets.length && Boolean(objective && isExecutionCoverageGoal(objective));
-  if (inferTargets) {
-    for (const message of input.messages ?? []) {
-      if (message.role === "user") targets.push(...goalCoverageTargets(message.text));
-    }
-  }
-  if (!targets.length && !inferTargets && continuesCoverageReview(input.request)) {
-    const messages = input.messages ?? [];
-    for (let index = messages.length - 1; index >= 0 && !targets.length; index--) {
-      const message = messages[index]!;
-      if (message.role === "user") targets = reviewTargets(message.text);
-    }
-  }
-  if (!targets.length && !inferTargets) {
-    const notes = view === "transcript" ? reviewNotes(input) : { facts: [], openIntents: [] };
-    return { businessLines: [], ...notes, hasGaps: notes.openIntents.length > 0 };
-  }
+function observedCalls(input: ExecutionCoverageInput, transcript: boolean): ObservedCall[] {
   const calls: ObservedCall[] = [];
   for (const call of input.toolCalls ?? []) {
-    // 两次扫描（推导范围和采集接口）共用来源限制，本地文件与计划输出不能引入站点。
     if (
       call.toolName !== "WebFetch" &&
       call.toolName !== "Bash" &&
@@ -335,185 +201,384 @@ export function analyzeExecutionCoverage(
       continue;
     const output = decodeOutput(call.output);
     const native = requestsFromCall(call, output);
-    const requests = view === "transcript" ? transcriptRequests(call, output, native) : native;
+    const requests = transcript ? transcriptRequests(call, output, native) : native;
+    const rawCommand = call.toolName === "Bash" ? record(call.input)?.command : undefined;
     calls.push({
+      toolName: call.toolName,
+      ...(typeof rawCommand === "string" ? { command: trimPreview(rawCommand, 500) } : {}),
       requests,
       output,
+      browser: call.status === "completed" && /browser_[\w-]+$/.test(call.toolName),
       source: requests.length === 1 ? requests[0]!.url : undefined,
       discoveryText: requests.length ? undefined : bashDiscoveryText(call),
-      failure:
-        view === "transcript" && requests.length === 1 ? transportFailure(call, output) : undefined,
+      failure: transcript && requests.length === 1 ? transportFailure(call, output) : undefined,
     });
   }
+  return calls;
+}
+
+function readArtifact(
+  file: ArtifactRecord,
+  binding: URL | undefined,
+  add: AddReference,
+  domain: Domain | undefined,
+  includeLocalDetails = false,
+): LocalArtifactCoverage {
+  const metadata: ArtifactMetadata = { parameters: new Set(), intelClues: new Set() };
+  const routes = new Map<string, EndpointCoverage>();
+  // 无主机的相对引用只用于 URL 解析，临时来源不进入报告或域名清单。
+  const base = binding ?? new URL("https://local-artifact.invalid/");
+  const collect: AddReference = (method, url, names = [], options = {}) => {
+    const params = parameterNames(url, names);
+    if (!options.artifact && !options.intelClues && !isScript(url.pathname)) {
+      const path =
+        (url.origin === base.origin ? "" : url.origin) + displayCoveragePath(url.pathname);
+      const key = method + " " + path;
+      const route = routes.get(key) ?? {
+        method,
+        path,
+        parameters: [],
+        sources: [file.kind],
+        tested: false,
+      };
+      route.parameters = [...new Set([...route.parameters, ...params])].sort();
+      routes.set(key, route);
+      for (const name of params) metadata.parameters.add(name);
+    }
+    if (options.artifact || options.intelClues || (!binding && url.origin === base.origin)) return;
+    add(method, url, params, { ...options, sourceKind: file.kind });
+  };
+  for (const content of file.contents) {
+    if (/\.xml$/i.test(file.path) && typeof content === "string") {
+      observeResourceXml(content, base, collect, metadata, includeLocalDetails);
+      continue;
+    }
+    observeOutput(content, base, collect, {
+      kind: file.kind,
+      metadata,
+      fileContent: true,
+      passiveMode: file.kind === "js" || file.kind === "chunk" ? "script" : false,
+      includeLocalDetails,
+    });
+  }
+  if (domain) {
+    const path = file.remote ? displayCoveragePath(file.remote.pathname) : file.path;
+    const entry = domain.scripts.get(path) ?? {
+      kind: file.kind,
+      parameters: new Set(),
+      intelClues: new Set(),
+    };
+    for (const name of metadata.parameters) entry.parameters.add(name);
+    for (const key of metadata.intelClues) entry.intelClues.add(key);
+    domain.scripts.set(path, entry);
+  }
+  const parameters = [...metadata.parameters].sort();
+  return {
+    path: file.path,
+    kind: file.kind,
+    ...(domain && { hostname: domain.hostname }),
+    endpoints: [...routes.values()].sort(
+      (a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method),
+    ),
+    parameters,
+    unreferencedParameters: [...parameters],
+    configKeys: [...metadata.intelClues].sort(),
+  };
+}
+
+function hasPendingRoutes(endpoints: EndpointCoverage[]) {
+  return endpoints.some((entry) => !entry.tested && !entry.skipped);
+}
+
+export function analyzeExecutionCoverage(
+  input: ExecutionCoverageInput,
+  view: "review" | "transcript" = "transcript",
+): ExecutionCoverage {
+  const messages = input.messages ?? [];
+  const users = messages
+    .filter((message) => message.role === "user")
+    .map((message) => message.text);
+  const objective = input.goalObjective ?? commandGoal(input.request);
+  const prompts = [input.request, objective ?? "", ...users.toReversed()];
+  const relevant = prompts.find((text) => isCodeTask(text) || isExecutionCoverageGoal(text));
+  const empty = (): ExecutionCoverage => ({
+    businessLines: [],
+    openIntents: [],
+    facts: [],
+    hasGaps: false,
+  });
+  if (
+    isCodeTask(input.request) ||
+    (objective && isCodeTask(objective)) ||
+    (relevant && isCodeTask(relevant))
+  )
+    return empty();
+
+  let targets = objective ? goalCoverageTargets(objective) : reviewTargets(input.request);
+  if (objective && targets.length && !input.request)
+    for (const user of users) targets.push(...reviewTargets(user));
+  if (!targets.length && continuesCoverageReview(input.request)) {
+    for (const user of users.toReversed()) {
+      targets = reviewTargets(user);
+      if (targets.length) break;
+    }
+  }
+  const observing = view === "transcript";
+  if (!targets.length && (objective || observing)) {
+    const supplied = objective || !input.request ? users : [input.request];
+    for (const text of supplied) {
+      if (isCodeTask(text)) continue;
+      if (objective || isExecutionCoverageGoal(text)) targets.push(...goalCoverageTargets(text));
+    }
+  }
+  const explicitReview =
+    Boolean(objective && isExecutionCoverageGoal(objective)) ||
+    prompts.some((text) => hasReviewIntent(text) || hasReverseIntent(text));
+  const calls = observedCalls(input, observing);
+  const local = recordedLocalArtifacts(input.toolCalls ?? [], explicitReview);
+  const network = calls.filter((call) => call.browser || call.requests.length);
+  const infer = Boolean(objective && isExecutionCoverageGoal(objective));
+  const notesPresent = messages.some(
+    (message) => message.role === "assistant" && /\[(?:Intent|Fact):/i.test(message.text),
+  );
+  if (
+    !targets.length &&
+    !infer &&
+    !local.files.length &&
+    !local.collected &&
+    !(observing && (network.length || notesPresent || hasReverseIntent(input.request)))
+  )
+    return empty();
+
   const explicitTargets = targets;
-  // 无地址的评估目标从当前会话推导范围，记忆和合成续跑提示不能引入新的根域名。
-  if (inferTargets && !explicitTargets.length) targets = observedGoalTargets(input.messages, calls);
+  if (!targets.length) {
+    const captures = local.files.flatMap((file) => (file.remote ? [file.remote] : []));
+    const discoveries = infer
+      ? calls.filter(
+          (call) =>
+            call.browser ||
+            call.requests.length ||
+            /\b(?:curl|wget|httpx)\b/i.test(call.discoveryText ?? ""),
+        )
+      : network;
+    targets = [...observedGoalTargets(infer ? messages : [], discoveries), ...captures];
+  }
   const targetHostnames = new Set(explicitTargets.map((target) => target.hostname));
-  const lines = new Map<string, Map<string, Domain>>();
-  const apiParameters = new Map<string, Set<string>>();
-  for (const target of targets) lines.set(rootDomain(target.hostname)!, new Map());
+  const targetRoots = new Set(targets.map((target) => rootDomain(target.hostname)!));
+  const defaultSource =
+    new Set(targets.map((target) => target.origin)).size === 1 ? targets[0] : undefined;
+  const lines = new Map([...targetRoots].map((root) => [root, new Map<string, Domain>()]));
+  const referenced = new Map([...targetRoots].map((root) => [root, new Set<string>()]));
   const domainFor = (url: URL): Domain | undefined => {
     const line = lines.get(rootDomain(url.hostname) ?? "");
     if (!line) return;
-    let domain = line.get(url.hostname);
-    if (!domain) {
-      domain = {
-        hostname: url.hostname,
-        role: !targetHostnames.size || targetHostnames.has(url.hostname) ? "target" : "intel",
-        http: false,
-        openApi: false,
-        endpoints: new Map(),
-        scripts: new Map(),
-        outcomes: [],
-      };
-      line.set(url.hostname, domain);
-    }
+    const existing = line.get(url.hostname);
+    if (existing) return existing;
+    const domain: Domain = {
+      hostname: url.hostname,
+      role: !targetHostnames.size || targetHostnames.has(url.hostname) ? "target" : "intel",
+      hasRequest: false,
+      endpoints: new Map(),
+      scripts: new Map(),
+      outcomes: [],
+    };
+    line.set(url.hostname, domain);
     return domain;
   };
+  for (const target of explicitTargets) domainFor(target);
   const add: AddReference = (method, url, names = [], options = {}) => {
     const domain = domainFor(url);
     if (!domain) return;
-    const { origin, rawPath = url.pathname } = options;
-    const path = endpointPath(rawPath);
-    const parameterNames = [...url.searchParams.keys(), ...names].filter((name) =>
-      /^[\w$.[\]-]+$/.test(name),
-    );
-    if (isScript(path) || (domain.role === "intel" && options.intelClues)) {
-      const scriptPath = displayCoveragePath(path);
-      const script = domain.scripts.get(scriptPath) ?? {
+    const path = endpointPath(options.rawPath ?? url.pathname);
+    const params = parameterNames(url, names);
+    const kind = options.artifact ?? artifactKind(path);
+    if (kind || options.intelClues) {
+      const key = displayCoveragePath(path);
+      const script = domain.scripts.get(key) ?? {
+        kind,
         parameters: new Set(),
         intelClues: new Set(),
       };
-      for (const name of parameterNames) script.parameters.add(name);
-      if (domain.role === "intel" && options.intelClues)
-        for (const key of options.intelClues) script.intelClues.add(key);
-      domain.scripts.set(scriptPath, script);
-      return;
+      for (const name of params) script.parameters.add(name);
+      for (const name of options.intelClues ?? []) script.intelClues.add(name);
+      domain.scripts.set(key, script);
+      if (options.origin !== "request" || isScript(path)) return;
     }
-    if (rawPath === "/" && !url.search && !origin) return;
-    const key = `${method} ${path}`;
-    const endpoint = domain.endpoints.get(key) ?? {
+    if (path === "/" && !url.search && !options.origin && !options.sourceKind) return;
+    const key = method + " " + path;
+    const entry = domain.endpoints.get(key) ?? {
       method,
       path,
-      documented: false,
-      parameters: new Set<string>(),
+      parameters: new Set(),
+      sources: new Set(),
       tested: false,
-      requests: [],
+      documented: false,
+      attempts: [],
     };
-    endpoint.documented ||= origin === "openapi";
-    for (const name of parameterNames) endpoint.parameters.add(name);
-    domain.endpoints.set(key, endpoint);
+    entry.documented ||=
+      options.origin === "openapi" || (Boolean(options.sourceKind) && path.includes("{"));
+    if (options.sourceKind) entry.sources.add(options.sourceKind);
+    for (const name of params) entry.parameters.add(name);
+    domain.endpoints.set(key, entry);
   };
-  const sourceTargets = explicitTargets.length ? explicitTargets : targets;
-  for (const target of explicitTargets) domainFor(target);
-  const targetRoots = new Set(sourceTargets.map((target) => rootDomain(target.hostname)!));
-  const defaultSource =
-    new Set(sourceTargets.map((target) => target.origin)).size === 1 ? sourceTargets[0] : undefined;
-  const readText = (text: string): void => {
-    observeText(text, undefined, add, defaultSource, targetRoots);
-  };
+  const readText = (text: string) =>
+    observeText(
+      text.replace(/\[Fact:\s*(?:skipped\s+|跳过\s*)[^\]\r\n]*\]/gi, ""),
+      undefined,
+      add,
+      defaultSource,
+      targetRoots,
+    );
   readText(input.request);
-  if (goalObjective) readText(goalObjective);
+  if (objective) readText(objective);
   if (input.memoryText) readText(input.memoryText);
-  for (const message of input.messages ?? []) readText(message.text);
-
+  for (const message of messages) readText(message.text);
+  const includeLocalDetails = Boolean(input.includeLocalDetails);
   const facts = new Set<string>();
-  for (const { requests, output, source, discoveryText, failure } of calls) {
+  for (const { toolName, command, requests, output, source, discoveryText, failure } of calls) {
     for (const request of requests) {
       const { url, method, parameters, rawPath = url.pathname } = request;
-      const names = [...parameters.keys()].map((key) => key.slice(key.indexOf(":") + 1));
-      add(method, url, names, { origin: "request", rawPath });
+      add(method, url, parameters, { origin: "request", rawPath });
       const domain = domainFor(url);
-      if (domain && view === "transcript") {
-        const status = request.status;
-        const outcome =
+      if (!domain) continue;
+      const status = request.status;
+      if (observing) {
+        const result =
           request.completed &&
           status !== undefined &&
           ([401, 403, 404, 405, 429].includes(status) || (status >= 500 && status < 600))
             ? "HTTP " + status
             : failure;
-        if (outcome) domain.outcomes.push({ method, path: endpointPath(rawPath), result: outcome });
+        if (result) domain.outcomes.push({ method, path: endpointPath(rawPath), result });
       }
-      if (domain && request.completed) {
-        domain.http = true;
-        const documentation = isDocumentation(rawPath);
-        if ((method === "GET" || method === "HEAD") && documentation) domain.openApi = true;
-        const endpoint = domain.endpoints.get(`${method} ${endpointPath(rawPath)}`);
-        if (endpoint) {
-          endpoint.tested = true;
-          endpoint.requests.push(request);
-          if (domain.role === "target" && !documentation && names.length) {
-            const root = rootDomain(url.hostname)!;
-            const referenced = apiParameters.get(root) ?? new Set<string>();
-            for (const name of names) referenced.add(name);
-            apiParameters.set(root, referenced);
-          }
-        }
+      const entry = domain.endpoints.get(method + " " + endpointPath(rawPath));
+      if (entry && includeLocalDetails) {
+        appendAttempt(entry.attempts, {
+          tool: toolName,
+          method,
+          url: url.href,
+          ...(command ? { command } : {}),
+          ...(request.body ? { body: request.body } : {}),
+          ...(status !== undefined ? { status } : {}),
+          ...(failure ? { error: failure } : {}),
+          completed: request.completed,
+          ...(request.responsePreview ? { responsePreview: request.responsePreview } : {}),
+        });
+      }
+      if (!request.completed) continue;
+      domain.hasRequest = true;
+      if (entry) {
+        entry.tested = true;
+        if (domain.role === "target")
+          for (const name of parameters) referenced.get(rootDomain(url.hostname)!)!.add(name);
       }
     }
     if (discoveryText) readText(discoveryText);
-    // 批次的公共输出没有单一响应来源。仅按其中明示的来源发现资产。
-    const includesPassiveHost =
+    if (source && !targetRoots.has(rootDomain(source.hostname) ?? "")) continue;
+    const side =
       targetHostnames.size > 0 && requests.some(({ url }) => !targetHostnames.has(url.hostname));
-    const singlePassiveScript = Boolean(includesPassiveHost && source && isScript(source.pathname));
-    const passiveMode: false | "script" | "config" | "html" = !includesPassiveHost || !source
-      ? false
-      : singlePassiveScript
-        ? "script"
-        : isPassiveConfig(source.pathname)
-          ? "config"
-          : "html";
-    // 同业务线静态脚本中显式调用的目标接口反哺目标清单；非脚本旁路响应或混合批次不替目标增加待测路径。
-    const addFromSource: AddReference =
-      includesPassiveHost && !singlePassiveScript
-        ? (method, url, names, options) => {
-            if (!targetHostnames.has(url.hostname)) add(method, url, names, options);
-          }
-        : add;
-    observeOutput(
-      output,
-      source,
-      addFromSource,
-      requests.length > 1 ? undefined : defaultSource,
+    const kind = source && artifactKind(source.pathname);
+    const staticScript = kind === "js" || kind === "chunk";
+    const mode = staticScript
+      ? "script"
+      : source && isPassiveConfig(source.pathname)
+        ? "config"
+        : side && source
+          ? "html"
+          : false;
+    const metadata: ArtifactMetadata = { parameters: new Set(), intelClues: new Set() };
+    const collect: AddReference = (method, url, names = [], options = {}) => {
+      if (side && !staticScript && targetHostnames.has(url.hostname)) return;
+      const params = parameterNames(url, names);
+      if (kind && !options.artifact && !isScript(url.pathname))
+        for (const name of params) metadata.parameters.add(name);
+      add(method, url, params, { ...options, sourceKind: options.sourceKind ?? kind });
+    };
+    observeOutput(output, source, collect, {
+      fallback: requests.length > 1 ? undefined : defaultSource,
       targetRoots,
-      passiveMode,
-    );
+      passiveMode: mode,
+      kind,
+      metadata: kind ? metadata : undefined,
+      includeLocalDetails,
+    });
+    if (kind && source)
+      add("GET", source, metadata.parameters, { artifact: kind, intelClues: metadata.intelClues });
   }
+  const files = local.files
+    .flatMap((file) => {
+      const binding = file.remote ?? defaultSource;
+      const domain = binding && domainFor(binding);
+      return binding && !domain ? [] : [readArtifact(file, binding, add, domain, includeLocalDetails)];
+    })
+    .sort((a, b) => a.path.localeCompare(b.path));
   const businessLines = [...lines]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([root, domains]) => ({
+    .map(([root, hosts]) => ({
       rootDomain: root,
-      domains: [...domains.values()]
+      domains: [...hosts.values()]
         .filter(
           (domain) =>
             targetHostnames.has(domain.hostname) ||
-            domain.http ||
-            domain.scripts.size > 0 ||
-            [...domain.endpoints.values()].some((entry) => displayCoveragePath(entry.path) !== "/"),
+            domain.hasRequest ||
+            domain.scripts.size ||
+            [...domain.endpoints.values()].some((entry) => entry.path !== "/"),
         )
-        .map((domain) => summarize(domain, apiParameters.get(root) ?? new Set(), facts))
+        .map((domain) => summarize(domain, referenced.get(root)!, facts))
         .sort((a, b) => a.hostname.localeCompare(b.hostname)),
     }))
-    .filter((line) => line.domains.length > 0);
-  const notes = reviewNotes(
-    input,
-    businessLines.flatMap((line) => line.domains),
+    .filter((line) => line.domains.length);
+  const domains = businessLines.flatMap((line) => line.domains);
+  for (const domain of domains)
+    for (const script of domain.scripts)
+      script.unreferencedParameters = script.parameters.filter(
+        (name) => !referenced.get(rootDomain(domain.hostname)!)?.has(name),
+      );
+  const notes = reviewNotes(input, domains, includeLocalDetails);
+  applyExclusions(notes.facts, domains, files);
+  for (const domain of domains)
+    domain.covered =
+      !hasPendingRoutes(domain.endpoints) &&
+      domain.scripts.every((script) => !script.unreferencedParameters.length);
+  const hostRoutes = new Map(
+    domains.map((domain) => [
+      domain.hostname,
+      {
+        routes: new Map(domain.endpoints.map((entry) => [entry.method + " " + entry.path, entry])),
+        pendingNames: new Set(
+          domain.scripts.flatMap((artifact) => artifact.unreferencedParameters),
+        ),
+      },
+    ]),
   );
-  const hasGaps =
-    notes.openIntents.length > 0 ||
-    businessLines.some((line) =>
-      line.domains.some(
-        (domain) =>
-          domain.role === "target" &&
-          (!domain.covered ||
-            domain.scripts.some((script) => script.unreferencedParameters.length > 0)),
-      ),
-    );
+  for (const file of files) {
+    if (!file.hostname) continue;
+    const domain = hostRoutes.get(file.hostname);
+    if (!domain) continue;
+    file.unreferencedParameters = file.parameters.filter((name) => domain.pendingNames.has(name));
+    for (const route of file.endpoints) {
+      const recorded = domain.routes.get(route.method + " " + route.path);
+      if (recorded) {
+        route.tested = recorded.tested;
+        if (recorded.skipped) route.skipped = true;
+        if (recorded.attempts?.length) route.attempts = recorded.attempts;
+      }
+    }
+  }
   return {
     businessLines,
     ...notes,
     facts: [...new Set([...notes.facts, ...facts])],
-    hasGaps,
+    hasGaps: Boolean(
+      notes.openIntents.length ||
+      domains.some((domain) => domain.role === "target" && !domain.covered) ||
+      files.some(
+        (file) =>
+          !file.hostname &&
+          (hasPendingRoutes(file.endpoints) || file.unreferencedParameters.length),
+      ),
+    ),
     ...(targetHostnames.size ? { targetHostnames: [...targetHostnames] } : {}),
+    ...(files.length ? { localArtifacts: files } : {}),
   };
 }

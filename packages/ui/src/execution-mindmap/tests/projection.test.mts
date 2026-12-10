@@ -11,6 +11,7 @@ import {
 import { coverageFromProjection } from "../projection.js";
 import { layoutTree } from "../layout.js";
 import { buildMindmap, type MapNode } from "../tree.js";
+import "./passive-projection.test.mts";
 
 function rowBase(rowId: number) {
   return {
@@ -250,14 +251,12 @@ describe("coverageFromProjection", () => {
       "GET /v3/legacy",
       "GET /v3/reference",
     ]);
-    assert.deepEqual(domainFor(projection, "api.zeta.test").endpoints, [
-      { method: "GET", path: "/v1/items", parameters: ["page", "token"], tested: false },
-    ]);
-    assert.deepEqual(domainFor(projection, "api.zeta.test").checks, {
-      http: false,
-      parameterBoundary: false,
-      openApi: false,
-    });
+    assert.deepEqual(
+      domainFor(projection, "api.zeta.test").endpoints.map(
+        ({ method, path, parameters, tested }) => ({ method, path, parameters, tested }),
+      ),
+      [{ method: "GET", path: "/v1/items", parameters: ["page", "token"], tested: false }],
+    );
     assert.equal(domainFor(projection, "api.zeta.test").covered, false);
     assert.equal(projection.report.hasGaps, true);
     assert.deepEqual(projection.report.openIntents, [
@@ -444,10 +443,18 @@ describe("coverageFromProjection", () => {
     const intelScript = intelDomain.scripts.find(({ path }) => path === "/runtime-config.js");
     assert.ok(intelScript);
     assert.ok(intelScript.parameters.includes("tenant"));
-    assert.ok(intelScript.intelClues?.some((clue) => clue.includes("API_BASE_URL")));
-    assert.ok(intelScript.intelClues?.some((clue) => clue.includes("VITE_API_KEY")));
-    assert.equal(JSON.stringify(projection).includes(secretValue), false);
-    assert.equal(JSON.stringify(projection).includes("private-user-value"), false);
+    assert.ok(
+      intelScript.intelClues?.includes("API_BASE_URL = https://api.example.test/v1"),
+    );
+    assert.ok(intelScript.intelClues?.includes(`VITE_API_KEY = ${secretValue}`));
+    const testedItems = targetDomain.endpoints.find(({ path }) => path === "/v1/items");
+    assert.ok(testedItems?.attempts?.length === 1);
+    assert.equal(testedItems.attempts[0]?.tool, "Bash");
+    assert.equal(testedItems.attempts[0]?.url, "https://api.example.test/v1/items?page=1");
+    assert.equal(testedItems.attempts[0]?.status, 200);
+    assert.ok(testedItems.attempts[0]?.command?.includes("curl --silent --include"));
+    assert.ok(testedItems.attempts[0]?.responsePreview?.includes("GET /v1/items response"));
+    assert.equal(projection.targets.join(",").includes("private-user-value"), false);
 
     const views = ["all", "gaps", "covered"] as const;
     const results = views.map((view) => buildMindmap(projection, testIntl, view));
@@ -618,6 +625,7 @@ describe("coverageFromProjection", () => {
     assert.equal(domain.endpoints.length, endpointCount);
 
     const mindmap = buildMindmap(projection, testIntl);
+    assert.equal(mindmap.defaultExpanded.size, 0);
     const collapsed = layoutTree(mindmap.tree, mindmap.defaultExpanded, false);
     assert.deepEqual(
       collapsed.nodes.map(({ node }) => node.id),

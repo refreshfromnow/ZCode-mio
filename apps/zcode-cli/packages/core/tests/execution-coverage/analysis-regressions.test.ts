@@ -37,7 +37,7 @@ function analyze(toolCalls: CoverageToolCall[], request = `Review API coverage f
 }
 
 describe("execution coverage analysis regressions", () => {
-  it("reports unreferenced script names as gaps without making an otherwise complete domain uncovered", () => {
+  it("keeps script parameter references visible and counts unreferenced names as target gaps", () => {
     const calls = [
       fetchCall("openapi", `${baseUrl}/openapi.json`, {
         statusCode: 200,
@@ -52,9 +52,10 @@ describe("execution coverage analysis regressions", () => {
     ];
 
     const unreferenced = analyze(calls);
-    expect(domain(unreferenced).covered).toBe(true);
+    expect(domain(unreferenced).covered).toBe(false);
     expect(domain(unreferenced).scripts).toContainEqual({
       path: "/assets/app.js",
+      kind: "js",
       parameters: ["orphan"],
       unreferencedParameters: ["orphan"],
     });
@@ -67,6 +68,7 @@ describe("execution coverage analysis regressions", () => {
     expect(domain(referenced).covered).toBe(true);
     expect(domain(referenced).scripts).toContainEqual({
       path: "/assets/app.js",
+      kind: "js",
       parameters: ["orphan"],
       unreferencedParameters: [],
     });
@@ -245,10 +247,9 @@ describe("execution coverage analysis regressions", () => {
         expect.objectContaining({ method: "GET", path: "/v1/batch-second", tested: true }),
       ]),
     );
-    expect(domain(report).checks.parameterBoundary).toBe(false);
   });
 
-  it("does not pair merged HTTP headers from a batch to infer a parameter boundary", () => {
+  it("retains the parameterized route from merged Bash response records", () => {
     const report = analyzeExecutionCoverage({
       request: `Review API coverage for ${baseUrl}.`,
       toolCalls: [
@@ -273,7 +274,6 @@ describe("execution coverage analysis regressions", () => {
         tested: true,
       }),
     );
-    expect(domain(report).checks.parameterBoundary).toBe(false);
   });
 
   it("uses only the final newline-separated command's exit code without an earlier response", () => {
@@ -299,8 +299,7 @@ describe("execution coverage analysis regressions", () => {
         expect.objectContaining({ method: "GET", path: "/v1/newline-final", tested: true }),
       ]),
     );
-    expect(domain(report).checks.http).toBe(true);
-    expect(domain(report).checks.parameterBoundary).toBe(false);
+    expect(domain(report).covered).toBe(false);
   });
 
   it("can confirm each earlier newline-separated HEAD request from distinct response headers", () => {
@@ -364,7 +363,6 @@ describe("execution coverage analysis regressions", () => {
       parameters: scenario.parameters,
       tested: false,
     });
-    expect(domain(report).checks.http).toBe(false);
     for (const secret of [
       "mixed-private",
       "dynamic-auth",
@@ -394,7 +392,6 @@ describe("execution coverage analysis regressions", () => {
         expect.objectContaining({ path: "/v1/missing-exit-last", tested: false }),
       ]),
     );
-    expect(domain(report).checks.http).toBe(false);
     expect(JSON.stringify(report)).not.toContain("first-private");
     expect(JSON.stringify(report)).not.toContain("last-private");
   });
@@ -453,7 +450,6 @@ describe("execution coverage analysis regressions", () => {
       ],
     });
 
-    expect(domain(report).checks.http).toBe(true);
     expect(domain(report).endpoints).toContainEqual(
       expect.objectContaining({ tested: true, path: expect.stringMatching(/^\/v1\/stderr-/) }),
     );
@@ -479,7 +475,6 @@ describe("execution coverage analysis regressions", () => {
       ],
     });
 
-    expect(domain(report).checks.http).toBe(false);
     expect(domain(report).endpoints).not.toContainEqual(
       expect.objectContaining({ path: "/v1/private", tested: true }),
     );
@@ -511,7 +506,6 @@ describe("execution coverage analysis regressions", () => {
           },
         ],
       });
-      expect(domain(report).checks.http).toBe(false);
       expect(domain(report).endpoints).not.toContainEqual(
         expect.objectContaining({ path: "/v1/private", tested: true }),
       );
@@ -519,7 +513,9 @@ describe("execution coverage analysis regressions", () => {
     }
   });
 
-  it.each([400, 422])("pairs any 2xx response with HTTP %i when one parameter changes", (status) => {
+  it.each([400, 422])(
+    "retains a parameterized route when historical HTTP %i responses are recorded",
+    (status) => {
     const report = analyze([
       fetchCall("business-error-2xx", `${baseUrl}/v1/items?page=invalid`, {
         statusCode: 201,
@@ -530,15 +526,18 @@ describe("execution coverage analysis regressions", () => {
         body: { success: true },
       }),
     ]);
-    expect(domain(report).checks.parameterBoundary).toBe(true);
-  });
+    expect(domain(report).covered).toBe(true);
+    },
+  );
 
   it.each([
     ["errcode zero and nonzero", { errcode: 0, data: [] }, { errcode: 7, message: "invalid" }],
     ["missing and present error", { data: [] }, { error: { message: "invalid" } }],
     ["ok true and false", { ok: true }, { ok: false }],
     ["success true and false", { success: true }, { success: false }],
-  ])("pairs two HTTP 200 bodies with one explicit business success and failure: %s", (_label, successBody, failureBody) => {
+  ])(
+    "retains a parameterized route for recorded JSON responses: %s",
+    (_label, successBody, failureBody) => {
     const report = analyze([
       fetchCall("application-success", `${baseUrl}/v1/items?page=valid`, {
         statusCode: 200,
@@ -549,10 +548,11 @@ describe("execution coverage analysis regressions", () => {
         body: failureBody,
       }),
     ]);
-    expect(domain(report).checks.parameterBoundary).toBe(true);
-  });
+    expect(domain(report).covered).toBe(true);
+    },
+  );
 
-  it("reads paired JSON business outcomes from native Bash HTTP stdout", () => {
+  it("parses query parameter names from native Bash HTTP output", () => {
     const report = analyzeExecutionCoverage({
       request: `Review API coverage for ${baseUrl}.`,
       toolCalls: [
@@ -581,13 +581,15 @@ describe("execution coverage analysis regressions", () => {
       ],
     });
 
-    expect(domain(report).checks.parameterBoundary).toBe(true);
+    expect(domain(report).covered).toBe(true);
   });
 
   it.each([
     ["both successful", { errcode: 0 }, { success: true }],
     ["both failed", { errcode: 1 }, { error: "invalid" }],
-  ])("does not infer a business boundary when both HTTP 200 bodies are %s", (_label, firstBody, secondBody) => {
+  ])(
+    "keeps query parameter names when recorded response bodies are %s",
+    (_label, firstBody, secondBody) => {
     const report = analyze([
       fetchCall("first-200", `${baseUrl}/v1/items?page=first`, {
         statusCode: 200,
@@ -598,10 +600,13 @@ describe("execution coverage analysis regressions", () => {
         body: secondBody,
       }),
     ]);
-    expect(domain(report).checks.parameterBoundary).toBe(false);
-  });
+    expect(domain(report).endpoints).toContainEqual(
+      expect.objectContaining({ path: "/v1/items", parameters: ["page"], tested: true }),
+    );
+    },
+  );
 
-  it("rejects boundary pairs that change more than one parameter", () => {
+  it("retains each query parameter name from a request with multiple parameters", () => {
     const report = analyze([
       fetchCall("changed-page-sort-ok", `${baseUrl}/v1/items?page=1&sort=asc`, {
         statusCode: 200,
@@ -610,32 +615,27 @@ describe("execution coverage analysis regressions", () => {
         statusCode: 422,
       }),
     ]);
-    expect(domain(report).checks.parameterBoundary).toBe(false);
+    expect(domain(report).endpoints).toContainEqual(
+      expect.objectContaining({ path: "/v1/items", parameters: ["page", "sort"], tested: true }),
+    );
   });
 
-  it.each([
-    ["GraphQL", "/graphql"],
-    ["GraphiQL", "/graphiql"],
-    ["actuator", "/actuator"],
-    ["actuator mappings", "/actuator/mappings"],
-    ["actuator OpenAPI", "/actuator/openapi"],
-    ["API docs", "/v4/api-docs"],
-    ["api-docs", "/v3/api-docs"],
-  ])("recognizes the %s documentation route", (_label, path) => {
-    const report = analyze([fetchCall(`documentation-${path}`, `${baseUrl}${path}`)]);
-    expect(domain(report).checks.openApi).toBe(true);
-  });
-
-  it("does not treat a bare version path as an OpenAPI documentation route", () => {
-    const report = analyze([fetchCall("versioned-api", `${baseUrl}/v4`)]);
-    expect(domain(report).checks.openApi).toBe(false);
-  });
-
-  it("does not import assets from local file tools or unknown tool output", () => {
+  it("ignores output from unrecognized tools", () => {
     const report = analyzeExecutionCoverage({
       request: `Review API coverage for ${baseUrl}.`,
-      toolCalls: ["Read", "Grep", "Glob", "LS", "Edit", "Write", "MultiEdit", "NotebookEdit",
-        "TodoRead", "TodoWrite", "Skill", "ToolSearch", "CronList", "unrecognized_tool"].map((toolName) => ({
+      toolCalls: [
+        "LS",
+        "Edit",
+        "Write",
+        "MultiEdit",
+        "NotebookEdit",
+        "TodoRead",
+        "TodoWrite",
+        "Skill",
+        "ToolSearch",
+        "CronList",
+        "unrecognized_tool",
+      ].map((toolName) => ({
           toolCallId: toolName,
           toolName,
           input: { path: "src/client.ts" },
@@ -651,6 +651,7 @@ describe("execution coverage analysis regressions", () => {
     ]);
     expect(domain(report).endpoints).toEqual([]);
     expect(domain(report).scripts).toEqual([]);
+    expect(report.localArtifacts ?? []).toEqual([]);
     expect(JSON.stringify(report)).not.toMatch(/do-not-report|local-output|src\/client\.ts/);
   });
 
@@ -687,11 +688,17 @@ describe("execution coverage analysis regressions", () => {
       ]),
     );
     expect(domain(report).scripts).toContainEqual(
-      expect.objectContaining({ path: "/assets/app.js", parameters: [], unreferencedParameters: [] }),
+      expect.objectContaining({
+        path: "/assets/app.js",
+        kind: "js",
+        parameters: [],
+        unreferencedParameters: [],
+      }),
     );
     expect(domain(report, "cdn.example.net").scripts).toContainEqual(
       expect.objectContaining({
         path: "/assets/vendor.js",
+        kind: "js",
         parameters: [],
         unreferencedParameters: [],
       }),

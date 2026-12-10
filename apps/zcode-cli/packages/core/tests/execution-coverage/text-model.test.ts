@@ -330,22 +330,25 @@ describe("textOnlyCoverageModel", () => {
     );
     const coveragePrompt = JSON.stringify(coverageRequest.messages);
     expect(coverageRequest.tools).toEqual([]);
-    expect(coveragePrompt).toContain("Coverage gaps in the supplied records:");
-    expect(coveragePrompt).toContain("only for the user's target hosts");
+    expect(coveragePrompt).toContain("Open items in the session records:");
     expect(coveragePrompt).toContain(
-      "Other same-business-line hosts are passive intelligence sources only",
+      "Judge completion against the user's actual /goal deliverable",
     );
-    expect(coveragePrompt).toContain("Never direct testing of a passive host in nextAction");
+    expect(coveragePrompt).toContain("do not treat clearing the execution mindmap as the goal");
+    expect(coveragePrompt).toContain("reasoned [Fact: skipped <item>: <reason>]");
+    expect(coveragePrompt).toContain("Report-only goals may identify unknowns.");
     expect(coveragePrompt).toContain(
-      "For a report-only goal, explicitly listed unknowns are acceptable",
+      "Passive sibling hosts and clearly low-value static or unrelated routes do not require testing and cannot cause passed: false.",
     );
     expect(coveragePrompt).toContain(
-      "negative [Fact: ...] backed by recorded tool output",
+      "Never direct testing of a passive sibling host in nextAction.",
     );
+    expect(coveragePrompt).toContain(
+      "name the highest-priority deliverable or target lead to verify next in nextAction",
+    );
+    expect(coveragePrompt).not.toContain("Evaluate HTTP connectivity");
+    expect(coveragePrompt).not.toContain("route parameter boundary checks");
     expect(coveragePrompt).toContain("Pass only if");
-    expect(coveragePrompt).toContain(
-      "If a target requirement remains unresolved",
-    );
     expect(coveragePrompt).toContain("api.example.co.uk");
     expect(coveragePrompt).toContain("www.example.co.uk");
     expect(coveragePrompt).toContain("docs.example.co.uk");

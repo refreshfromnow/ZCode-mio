@@ -57,16 +57,22 @@ describe("execution coverage formatting", () => {
     const domain = report.businessLines
       .flatMap((line) => line.domains)
       .find((item) => item.hostname === "api.example.test");
-    expect(domain?.covered).toBe(true);
-    expect(domain?.scripts).toEqual([
-      {
-        path: "/assets/app.js",
-        parameters: ["filter", "page", "token"],
-        unreferencedParameters: ["filter", "token"],
-      },
-    ]);
+    expect(domain?.covered).toBe(false);
+    expect(domain?.scripts).toContainEqual({
+      path: "/assets/app.js",
+      kind: "js",
+      parameters: ["filter", "page", "token"],
+      unreferencedParameters: ["filter", "token"],
+    });
+    expect(domain?.scripts).toContainEqual({
+      path: "/openapi.json",
+      kind: "api-doc",
+      parameters: ["page"],
+      unreferencedParameters: [],
+    });
 
     const text = coverageGapText(report);
+    const targetsText = coverageGapText(report, "targets");
     expect(text).toContain("api.example.test");
     expect(text).toContain("/assets/app.js");
     expect(text).toContain('"filter"');
@@ -75,9 +81,13 @@ describe("execution coverage formatting", () => {
     expect(text).not.toContain("QUERY_PAGE_SECRET");
     expect(text).not.toContain("QUERY_INVALID_SECRET");
     expect(text).not.toContain("SCRIPT_PARAM_SECRET_VALUE");
+    expect(targetsText).toContain('"/assets/app.js" · unreferenced parameters: "filter", "token"');
+    expect(targetsText).not.toContain('"/v1/items"');
+    expect(targetsText).not.toContain('"page"');
+    expect(targetsText).not.toContain("covered domains");
   });
 
-  it("summarizes each root domain with stable counts, deduplicated script names, and detailed gaps", () => {
+  it("lists only open routes, per-artifact parameters, and questions without progress counts", () => {
     const report: ExecutionCoverage = {
       businessLines: [
         {
@@ -85,7 +95,6 @@ describe("execution coverage formatting", () => {
           domains: [
             {
               hostname: "api.zeta.org",
-              checks: { http: true, parameterBoundary: true, openApi: true },
               endpoints: [
                 {
                   method: "GET",
@@ -104,7 +113,6 @@ describe("execution coverage formatting", () => {
           domains: [
             {
               hostname: "ui.example.test",
-              checks: { http: false, parameterBoundary: false, openApi: false },
               endpoints: [
                 {
                   method: "POST",
@@ -124,7 +132,6 @@ describe("execution coverage formatting", () => {
             },
             {
               hostname: "www.example.test",
-              checks: { http: true, parameterBoundary: true, openApi: true },
               endpoints: [
                 {
                   method: "GET",
@@ -138,7 +145,6 @@ describe("execution coverage formatting", () => {
             },
             {
               hostname: "api.example.test",
-              checks: { http: true, parameterBoundary: true, openApi: false },
               endpoints: [
                 {
                   method: "GET",
@@ -170,36 +176,23 @@ describe("execution coverage formatting", () => {
       hasGaps: true,
     };
 
-    const text = coverageGapText(report);
+    const text = coverageGapText(report, "targets");
 
-    expect(text).toContain("example.test (covered domains 1/3, tested endpoints 2/4)");
-    expect(text).toContain("zeta.org (covered domains 0/1, tested endpoints 0/1)");
-    expect(text).toContain(
-      'JS parameter names absent from recorded API requests: "filter", "shared", "token"',
-    );
     expect(text).toContain('GET "/v1/pending" (parameters: "alpha", "zeta")');
     expect(text).toContain('POST "/v1/search" (parameters: "mode", "term")');
     expect(text).toContain('GET "/v1/catalog" (parameters: "cursor")');
-    expect(text).toContain("api.example.test (unverified: OpenAPI document)");
-    expect(text).toContain(
-      "ui.example.test (unverified: HTTP connectivity, route parameter boundary, OpenAPI document)",
-    );
+    expect(text).toContain('"/assets/a.js" · unreferenced parameters: "filter", "shared"');
+    expect(text).toContain('"/assets/z.js" · unreferenced parameters: "shared", "token"');
     expect(text).toContain('"Check the alpha response."\n"Review the zeta response."');
     expect(text).not.toContain("PRIVATE_FACT_VALUE_MUST_NOT_APPEAR");
-
-    expect(text.indexOf("example.test (covered domains")).toBeLessThan(
-      text.indexOf("zeta.org (covered domains"),
-    );
-    expect(text.indexOf("JS parameter names absent")).toBeLessThan(
-      text.indexOf("api.example.test (unverified"),
-    );
-    expect(text.indexOf("api.example.test (unverified")).toBeLessThan(
-      text.indexOf("ui.example.test (unverified"),
-    );
+    expect(text).not.toContain('"/v1/items"');
+    expect(text).not.toContain('"/v1/home"');
+    expect(text).not.toContain("covered domains");
+    expect(text).not.toContain("tested endpoints");
     expect(text.indexOf('"Check the alpha response."')).toBeLessThan(
       text.indexOf('"Review the zeta response."'),
     );
-    expect(text.match(/"shared"/gu)).toHaveLength(3);
+    expect(text.match(/"shared"/gu)).toHaveLength(2);
   });
 
   it("redacts private values in open questions and JSON-escapes angle brackets", () => {
@@ -299,7 +292,7 @@ describe("execution coverage formatting", () => {
     expect(rendered).toContain("/items/{id}");
   });
 
-  it("ranks explicitly targeted domains before alphabetically earlier uncovered domains", () => {
+  it("omits completed routes and domains without open target items", () => {
     const report: ExecutionCoverage = {
       targetHostnames: ["zebra.example.test"],
       businessLines: [
@@ -308,14 +301,12 @@ describe("execution coverage formatting", () => {
           domains: [
             {
               hostname: "alpha.example.test",
-              checks: { http: false, parameterBoundary: false, openApi: false },
               endpoints: [],
               scripts: [],
               covered: false,
             },
             {
               hostname: "zebra.example.test",
-              checks: { http: false, parameterBoundary: false, openApi: false },
               endpoints: [
                 {
                   method: "GET",
@@ -341,12 +332,67 @@ describe("execution coverage formatting", () => {
       hasGaps: true,
     };
 
-    const text = coverageGapText(report);
+    const text = coverageGapText(report, "targets");
 
-    expect(text.indexOf("zebra.example.test (unverified")).toBeGreaterThanOrEqual(0);
-    expect(text.indexOf("zebra.example.test (unverified")).toBeLessThan(
-      text.indexOf("alpha.example.test (unverified"),
-    );
+    expect(text).toContain('"zebra.example.test"');
+    expect(text).toContain('"/assets/app.js" · unreferenced parameters: "legacy"');
+    expect(text).not.toContain('"alpha.example.test"');
+    expect(text).not.toContain('"/v1/home"');
+    expect(text).not.toContain("unverified");
+  });
+
+  it("keeps passive sibling material in the report view and excludes it from targets", () => {
+    const report: ExecutionCoverage = {
+      targetHostnames: ["api.example.test"],
+      businessLines: [
+        {
+          rootDomain: "example.test",
+          domains: [
+            {
+              hostname: "api.example.test",
+              role: "target",
+              endpoints: [{ method: "GET", path: "/v1/pending", parameters: [], tested: false }],
+              scripts: [],
+              covered: false,
+            },
+            {
+              hostname: "assets.example.test",
+              role: "intel",
+              endpoints: [
+                { method: "GET", path: "/v1/passive-endpoint", parameters: [], tested: false },
+              ],
+              scripts: [
+                {
+                  path: "/assets/passive.js",
+                  kind: "chunk",
+                  parameters: ["mode"],
+                  unreferencedParameters: ["mode"],
+                  intelClues: ["PUBLIC_ANALYTICS_KEY"],
+                },
+              ],
+              covered: false,
+            },
+          ],
+        },
+      ],
+      openIntents: ["Explain whether the recorded result met the requested outcome."],
+      facts: [],
+      hasGaps: true,
+    };
+
+    const targets = coverageGapText(report, "targets");
+    const fullReport = coverageGapText(report);
+
+    expect(targets).toContain('GET "/v1/pending"');
+    expect(targets).toContain("Explain whether the recorded result met the requested outcome.");
+    expect(targets).not.toContain("assets.example.test");
+    expect(targets).not.toContain("/v1/passive-endpoint");
+    expect(targets).not.toContain("PUBLIC_ANALYTICS_KEY");
+    expect(fullReport).toContain("Same-business-line passive intel:");
+    expect(fullReport).toContain('"assets.example.test"');
+    expect(fullReport).toContain('"/assets/passive.js"');
+    expect(fullReport).toContain('"mode"');
+    expect(fullReport).toContain('"PUBLIC_ANALYTICS_KEY"');
   });
 
   it("redacts asset-shaped secrets from passive JavaScript and facts", () => {
@@ -361,7 +407,7 @@ describe("execution coverage formatting", () => {
       `const config = { nested: [{ secretKey: { value: "${fakeValues.secretKey}" }, accessKey: ["${fakeValues.accessKey}"] }] };`,
       'const url = new URL("/v1/items", location.origin);',
       `url.searchParams.set("pageToken", "${fakeValues.queryValue}");`,
-      'const headers = new Headers();',
+      "const headers = new Headers();",
       `headers.set("Authorization", "${fakeValues.headerValue}");`,
     ].join("\n");
     const report = analyzeExecutionCoverage({

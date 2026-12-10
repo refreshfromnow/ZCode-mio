@@ -39,6 +39,9 @@ export function MindmapToolbar({
   viewport,
 }: ToolbarProps) {
   const t = (key: string) => message(intl, key);
+  const scope = data.targets.length
+    ? data.targets
+    : (data.report.localArtifacts ?? []).map((file) => file.path);
   return (
     <header className="relative z-10 flex shrink-0 flex-col gap-2.5 border-b border-border bg-background px-3 py-3 @min-[70rem]/mindmap:flex-row @min-[70rem]/mindmap:items-center">
       <div className="flex min-w-0 items-center gap-2.5 @min-[70rem]/mindmap:max-w-72">
@@ -47,12 +50,9 @@ export function MindmapToolbar({
         </span>
         <div className="min-w-0 flex-1">
           <h2 className="text-ui-lg font-semibold leading-tight">{t("title")}</h2>
-          {data.targets[0] && (
-            <p
-              className="truncate text-ui-caption text-foreground-subtle"
-              title={data.targets.join("\n")}
-            >
-              {data.targets[0]}
+          {scope[0] && (
+            <p className="truncate text-ui-caption text-foreground-subtle" title={scope.join("\n")}>
+              {scope[0]}
             </p>
           )}
         </div>

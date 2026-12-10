@@ -139,9 +139,7 @@ describe("execution coverage memory from persisted native writes", () => {
     );
 
     expect(
-      directReport?.businessLines.flatMap(({ domains }) =>
-        domains.map(({ hostname }) => hostname),
-      ),
+      directReport?.businessLines.flatMap(({ domains }) => domains.map(({ hostname }) => hostname)),
     ).toEqual(["direct.separate.test"]);
     expect(goalReads).toEqual([sessionId]);
     expect(readGoalFromTrace).toHaveBeenCalledTimes(1);
@@ -341,7 +339,11 @@ describe("execution coverage memory from persisted native writes", () => {
     expect(report?.businessLines[0]?.domains[0]?.endpoints).toContainEqual(
       expect.objectContaining({ method: "GET", path: "/v1/static-catalog", tested: false }),
     );
-    expect(coverageGapText(report!)).toContain('GET "/v1/static-catalog"');
+    const targetsText = coverageGapText(report!, "targets");
+    expect(targetsText).toContain('GET "/v1/static-catalog"');
+    expect(targetsText).toContain("Verify the static catalog endpoint.");
+    expect(targetsText).not.toContain("covered domains");
+    expect(targetsText).not.toContain("Latest absolute memory fact.");
     expect(report?.facts).not.toContain("Superseded absolute memory fact.");
     expect(report?.facts).not.toContain("Sibling memory fact must be excluded.");
     expect(report?.facts).not.toContain("Traversal memory fact must be excluded.");

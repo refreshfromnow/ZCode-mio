@@ -162,7 +162,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
     for (const path of ["/v1/json-tool", "/v1/awk", "/v1/sort", "/v1/uniq", "/v1/tee"]) {
       expect(domain.endpoints).toContainEqual(expect.objectContaining({ path, tested: true }));
     }
-    expect(domain.checks.http).toBe(true);
   });
 
   it("matches echo and printf labels to a documentation 404 and a POST 429", () => {
@@ -170,7 +169,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
     const docs = domainFor(report, "docs.example.test");
     const api = domainFor(report, "api.example.test");
 
-    expect(docs.checks.openApi).toBe(true);
     expect(docs.endpoints).toContainEqual(
       expect.objectContaining({
         method: "GET",
@@ -210,7 +208,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
     const report = analyze([unlabeledJsonLoopCall()]);
     const domain = domainFor(report, "api.example.test");
 
-    expect(domain.checks.http).toBe(false);
     expect(domain.endpoints.filter(({ tested }) => tested)).toEqual([]);
   });
 
@@ -224,7 +221,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
     ]);
     const domain = domainFor(report, "api.example.test");
 
-    expect(domain.checks.http).toBe(false);
     expect(domain.endpoints.filter(({ tested }) => tested)).toEqual([]);
     expect(report.facts).toEqual([]);
   });
@@ -307,7 +303,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
     ]);
     const domain = domainFor(report, "api.example.test");
 
-    expect(domain.checks.parameterBoundary).toBe(false);
     expect(domain.endpoints).toContainEqual(
       expect.objectContaining({ path: "/v1/insufficient", tested: false }),
     );
@@ -374,7 +369,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
     ]);
     const domain = domainFor(report, "api.example.test");
 
-    expect(domain.checks.http).toBe(false);
     expect(domain.endpoints.filter(({ tested }) => tested)).toEqual([]);
     expect(domain.endpoints).toContainEqual(
       expect.objectContaining({ path: "/v1/stderr-only", tested: false }),
@@ -459,9 +453,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
     ]);
     const domain = domainFor(report, "api.example.test");
 
-    expect(domain.checks.http).toBe(true);
-    expect(domain.checks.openApi).toBe(true);
-    expect(domain.checks.parameterBoundary).toBe(false);
     for (const path of [
       "/v1/single-opt",
       "/v1/loop-a",
@@ -559,7 +550,6 @@ describe("analyzeExecutionCoverage transcript view", () => {
 
     expect(transcriptEndpoints.length).toBeGreaterThan(0);
     expect(transcriptEndpoints.every(({ tested }) => tested)).toBe(true);
-    expect(reviewApi.checks.http).toBe(false);
     expect(reviewApi.endpoints.filter(({ tested }) => tested)).toEqual([]);
     expect(review.facts).toEqual([]);
   });

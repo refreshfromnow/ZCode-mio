@@ -25,7 +25,7 @@ import { createTestModelFactory } from "../test-runtime-model.js";
 
 const COVERAGE_GAP_SOURCE = "coverage_gap";
 const LOCAL_TOOL_NAME = "CoverageLocalTool";
-const COVERAGE_REQUEST = "Review API coverage for https://api.example.test";
+const COVERAGE_REQUEST = "Review API coverage for https://api.example.test/v1/unverified";
 const MAX_COVERAGE_REVIEW_CONTINUATIONS = 5;
 const selection = { providerId: "test", modelId: "model" };
 
@@ -130,6 +130,55 @@ function createCoverageRuntime(options: {
   };
 }
 
+function installActiveCoverageGoal(
+  store: ReturnType<typeof createRecordingMessageStore>,
+  sessionId: ReturnType<typeof createSessionId>,
+  objective: string,
+): SessionGoal {
+  const goal = {
+    sessionID: sessionId,
+    targetID: "active-coverage-goal",
+    objective,
+    summaryTitle: null,
+    status: "active",
+    tokenBudget: null,
+    tokensUsed: 0,
+    timeUsedSeconds: 0,
+    time: { created: 1, updated: 1 },
+  } satisfies SessionGoal;
+  Object.assign(store, {
+    async getProjectPermission() {
+      return null;
+    },
+    async readTarget() {
+      return goal;
+    },
+  });
+  return goal;
+}
+
+async function persistCoverageText(
+  store: ReturnType<typeof createRecordingMessageStore>,
+  sessionId: ReturnType<typeof createSessionId>,
+  id: string,
+  text: string,
+): Promise<void> {
+  const messageId = createMessageId(id);
+  await store.saveMessage({
+    id: messageId,
+    sessionID: sessionId,
+    role: "assistant",
+    time: { created: 1 },
+  });
+  await store.savePart({
+    id: createPartId(),
+    messageID: messageId,
+    sessionID: sessionId,
+    type: "text",
+    text,
+  });
+}
+
 function coverageNotices(store: ReturnType<typeof createRecordingMessageStore>) {
   return store.savedMessages.filter(
     (message: any) => message.semantics?.source === COVERAGE_GAP_SOURCE,
@@ -149,10 +198,6 @@ function noticeText(
 }
 
 function remainingCounts(text: string): string[] {
-  return [...text.matchAll(/Remaining review continuations:\s*(\d+)/giu)].map((match) => match[1]!);
-}
-
-function remainingCoverageCounts(text: string): string[] {
   return [...text.matchAll(/Remaining coverage continuations:\s*(\d+)/giu)].map(
     (match) => match[1]!,
   );
@@ -186,26 +231,25 @@ async function persistFailedWebFetch(
 }
 
 describe("execution coverage continuation in a runtime turn", () => {
-  it("stops after one unchanged review, ignores hallucinated tools, then restores tools for the next user turn", async () => {
+  it("stops after one unchanged active /goal continuation while keeping tools available", async () => {
     const store = createRecordingMessageStore();
+    const sessionId = createSessionId("coverage-active-goal-deduplicated-targets");
+    const goal = installActiveCoverageGoal(store, sessionId, `/goal ${COVERAGE_REQUEST}`);
+    const intent = "Confirm the expected result for the requested route.";
     const { localToolExecutions, requests, runtime } = createCoverageRuntime({
+      sessionId,
       store,
       responses: [
-        textResult("The first review response is complete."),
-        {
-          finishReason: "tool-calls",
-          text: "The records are unchanged; the same questions remain.",
-          toolCalls: [{ id: "coverage-hallucinated-call", name: LOCAL_TOOL_NAME, input: {} }],
-          usage: {},
-        },
-        textResult("Hello. This is the ordinary follow-up response."),
+        textResult(`[Intent: ${intent}]`),
+        textResult(`[Fact: An additional observation was recorded.]\n[Intent: ${intent}]`),
       ],
     });
 
-    await runtime.executeTurn(COVERAGE_REQUEST);
+    await runtime.executeTurn(goal.objective);
 
     expect(requests).toHaveLength(2);
-    expect(requests[1]!.tools).toEqual([]);
+    expect(requests[0]!.tools?.length).toBeGreaterThan(0);
+    expect(requests[1]!.tools?.length).toBeGreaterThan(0);
     expect(remainingCounts(requestText(requests[1]!.messages)).at(-1)).toBe("4");
 
     const notices = coverageNotices(store);
@@ -213,22 +257,21 @@ describe("execution coverage continuation in a runtime turn", () => {
     expect(notices[0]?.semantics.source).toBe(COVERAGE_GAP_SOURCE);
     const bodies = notices.map((message: any) => noticeText(store, message));
     expect(bodies.map((body) => remainingCounts(body).at(-1))).toEqual(["4"]);
-    expect(bodies[0]).toContain("Remaining review continuations: 4");
-    expect(localToolExecutions()).toBe(0);
-    expect(
-      store.savedParts.filter((part: any) => part.type === "tool" && part.tool === LOCAL_TOOL_NAME),
-    ).toEqual([]);
-
-    await runtime.executeTurn("Say hello in one sentence.");
-
-    expect(requests).toHaveLength(3);
-    expect(requests[2]!.tools?.length).toBeGreaterThan(0);
-    expect(coverageNotices(store)).toHaveLength(1);
+    expect(bodies[0]).toContain("Remaining coverage continuations: 4");
+    expect(bodies[0]).toContain(intent);
+    expect(bodies[0]).toContain("available tools");
+    expect(bodies[0]).not.toContain("in text only");
     expect(localToolExecutions()).toBe(0);
   });
 
-  it("progressively closes multiple intents while other gaps remain, bounded to five reviews", async () => {
+  it("progressively closes multiple intents while other gaps remain, bounded to five continuations", async () => {
     const store = createRecordingMessageStore();
+    const sessionId = createSessionId("coverage-active-goal-five-reviews");
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "/goal Review the recorded API coverage questions.",
+    );
     const intents = [
       "Verify page boundary behavior.",
       "Confirm authentication failure behavior.",
@@ -236,7 +279,8 @@ describe("execution coverage continuation in a runtime turn", () => {
       "Review the response content type.",
       "Confirm pagination metadata.",
     ];
-    const { requests, runtime, sessionId } = createCoverageRuntime({
+    const { requests, runtime } = createCoverageRuntime({
+      sessionId,
       store,
       responses: [
         textResult(intents.map((intent) => `[Intent: ${intent}]`).join("\n")),
@@ -248,10 +292,10 @@ describe("execution coverage continuation in a runtime turn", () => {
       ],
     });
 
-    await runtime.executeTurn(COVERAGE_REQUEST);
+    await runtime.executeTurn(goal.objective);
 
     expect(requests).toHaveLength(MAX_COVERAGE_REVIEW_CONTINUATIONS + 1);
-    expect(requests.slice(1).map((request) => request.tools ?? [])).toEqual([[], [], [], [], []]);
+    for (const request of requests) expect(request.tools?.length).toBeGreaterThan(0);
     const notices = coverageNotices(store);
     expect(notices).toHaveLength(MAX_COVERAGE_REVIEW_CONTINUATIONS);
     const bodies = notices.map((message: any) => noticeText(store, message));
@@ -272,15 +316,21 @@ describe("execution coverage continuation in a runtime turn", () => {
 
     const finalReport = await readExecutionCoverage(
       runtime as never,
-      COVERAGE_REQUEST,
+      goal.objective,
       createRootTraceContext({ sessionId }),
     );
     expect(finalReport?.openIntents).toEqual([]);
-    expect(finalReport?.hasGaps).toBe(true);
+    expect(finalReport?.hasGaps).toBe(false);
   });
 
-  it("keeps the five-review per-turn cap after a user steer", async () => {
+  it("keeps the five-continuation per-turn cap after a user steer", async () => {
     const store = createRecordingMessageStore();
+    const sessionId = createSessionId("coverage-active-goal-five-cap-after-steer");
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "/goal Review the recorded API coverage questions.",
+    );
     const intents = [
       "Verify page boundary behavior.",
       "Confirm authentication failure behavior.",
@@ -291,11 +341,12 @@ describe("execution coverage continuation in a runtime turn", () => {
     ];
     let steerResult: Awaited<ReturnType<ReturnType<typeof createTestAgentRuntime>["steerTurn"]>>;
     const { requests, runtime, localToolExecutions } = createCoverageRuntime({
+      sessionId,
       store,
       onRequest: async (_request, requestIndex, currentRuntime) => {
         if (requestIndex !== 1) return;
         steerResult = await currentRuntime.steerTurn({
-          input: "Continue the existing API coverage review in text.",
+          input: "Continue the existing API coverage review.",
           delivery: "guide",
           inputPresentation: "user_steer",
         });
@@ -311,13 +362,11 @@ describe("execution coverage continuation in a runtime turn", () => {
       ],
     });
 
-    await runtime.executeTurn(COVERAGE_REQUEST);
+    await runtime.executeTurn(goal.objective);
 
     expect(steerResult?.kind).toBe("queued");
     expect(requests).toHaveLength(MAX_COVERAGE_REVIEW_CONTINUATIONS + 2);
-    expect(requests[1]!.tools).toEqual([]);
-    expect(requests[2]!.tools?.length).toBeGreaterThan(0);
-    expect(requests.slice(3).map((request) => request.tools ?? [])).toEqual([[], [], [], []]);
+    for (const request of requests) expect(request.tools?.length).toBeGreaterThan(0);
     const notices = coverageNotices(store);
     expect(notices).toHaveLength(MAX_COVERAGE_REVIEW_CONTINUATIONS);
     expect(
@@ -326,69 +375,69 @@ describe("execution coverage continuation in a runtime turn", () => {
     expect(localToolExecutions()).toBe(0);
   });
 
-  it("runs the bounded review path without a session store", async () => {
+  it("does not start a coverage review for a non-goal request without a session store", async () => {
     const { requests, runtime } = createCoverageRuntime({
-      responses: [
-        textResult("The available records do not establish the API behavior."),
-        textResult("The first text-only review is complete."),
-      ],
+      responses: [textResult("The requested summary is complete.")],
     });
 
     await runtime.executeTurn("Review API coverage for https://api.example.co.uk");
 
-    expect(requests).toHaveLength(2);
-    expect(requests[1]!.tools).toEqual([]);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]!.tools?.length).toBeGreaterThan(0);
   });
 
-  it("does not start a review for an ordinary question that contains a URL", async () => {
+  it("ends an ordinary URL request without reading coverage records or adding a continuation", async () => {
     const store = createRecordingMessageStore();
+    let coverageReportReads = 0;
+    const readMessages = store.messages.bind(store);
+    Object.assign(store, {
+      async messages() {
+        if (new Error().stack?.includes("coverage-self-check")) coverageReportReads += 1;
+        return readMessages();
+      },
+    });
     const { requests, runtime } = createCoverageRuntime({
       store,
-      responses: [textResult("The link points to API documentation.")],
+      responses: [textResult("The requested coverage summary is complete.")],
     });
 
-    await runtime.executeTurn(
-      "What does this documentation URL look like? https://api.example.test/docs",
-    );
+    await runtime.executeTurn(COVERAGE_REQUEST);
 
     expect(requests).toHaveLength(1);
     expect(requests[0]!.tools?.length).toBeGreaterThan(0);
     expect(coverageNotices(store)).toEqual([]);
+    expect(coverageReportReads).toBe(0);
   });
 
   it("uses the stored objective to scope a model-only goal continuation", async () => {
     const store = createRecordingMessageStore();
     const sessionId = createSessionId("coverage-goal-continuation-verifier-url");
-    const goal = {
-      sessionID: sessionId,
-      targetID: "coverage-goal-continuation-verifier-url",
-      objective: "Review API coverage for https://goal.example.test.",
-      summaryTitle: null,
-      status: "active",
-      tokenBudget: null,
-      tokensUsed: 0,
-      timeUsedSeconds: 0,
-      time: { created: 1, updated: 1 },
-    } satisfies SessionGoal;
-    Object.assign(store, {
-      async readTarget() {
-        return goal;
-      },
-    });
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "Review API coverage for https://goal.example.test.",
+    );
+    const intent = "Verify the saved result for https://goal.example.test/v1/items.";
+    await persistCoverageText(
+      store,
+      sessionId,
+      "coverage-goal-continuation-history",
+      `[Fact: A result for the requested route was saved.]\n[Intent: ${intent}]`,
+    );
     const verifierUrl = "https://verifier.example.net";
     const continuation = wrapSystemReminderForSource(
       "target_continuation",
       formatGoalContinuationPrompt(goal, {
-        reason: "The requested checks are incomplete.",
-        nextAction: `Review API coverage for ${verifierUrl}.`,
+        reason: "Review the saved records for this goal.",
+        nextAction: `Summarize the existing material related to ${verifierUrl}.`,
       }),
     );
     const { localToolExecutions, requests, runtime } = createCoverageRuntime({
       sessionId,
       store,
       responses: [
-        textResult("The continuation is still in progress."),
-        textResult("The stored goal still has unverified checks."),
+        textResult("The saved record leaves one question open."),
+        textResult("The saved material answers the user's request."),
       ],
     });
 
@@ -402,127 +451,60 @@ describe("execution coverage continuation in a runtime turn", () => {
     const notices = coverageNotices(store);
     expect(notices).toHaveLength(1);
     const summary = noticeText(store, notices[0]!);
-    expect(summary).toContain("goal.example.test");
+    expect(summary).toContain(intent);
     expect(summary).not.toContain("verifier.example.net");
     expect(summary).not.toContain("in text only");
-    expect(summary).toContain("continue in this turn using the available tools");
-    expect(summary).toContain("cross-combining unreferenced JS parameter names");
-    expect(summary).toContain("strictly to the user's specified target hosts");
-    expect(summary).toContain("passive intelligence sources only");
-    expect(summary).toContain("do not test or fuzz off-target hosts");
-    expect(summary).toContain("[Fact: ...]");
-    expect(summary).toContain("[Concluded: ...]");
+    expect(summary).toContain("available tools");
     expect(summary).toContain("Remaining coverage continuations: 4");
     expect(localToolExecutions()).toBe(0);
   });
 
-  it("retains tools during an active /goal coverage continuation to close all checks in the same turn", async () => {
+  it("retains tools in an active /goal continuation to verify high-value leads and skip low-value routes", async () => {
     const store = createRecordingMessageStore();
     const sessionId = createSessionId("coverage-active-goal-tool-continuation");
-    const goal = {
-      sessionID: sessionId,
-      targetID: "coverage-active-goal-tool-continuation",
-      objective: "/goal Review API coverage for https://goal.example.test.",
-      summaryTitle: null,
-      status: "active",
-      tokenBudget: null,
-      tokensUsed: 0,
-      timeUsedSeconds: 0,
-      time: { created: 1, updated: 1 },
-    } satisfies SessionGoal;
-    Object.assign(store, {
-      async getProjectPermission() {
-        return null;
-      },
-      async readTarget() {
-        return goal;
-      },
-    });
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "/goal Audit https://goal.example.test for admin privilege escalation.",
+    );
+    await persistCoverageText(
+      store,
+      sessionId,
+      "coverage-active-goal-discovered-routes",
+      "Extracted from JS chunk: GET https://goal.example.test/v1/admin/export and GET https://goal.example.test/v1/health",
+    );
     const { requests, runtime, webFetchExecutions } = createCoverageRuntime({
       sessionId,
       store,
-      mockWebFetch: (input) => {
-        const url = String(input.url ?? "");
-        if (url.endsWith("/openapi.json")) {
-          return JSON.stringify({
-            statusCode: 200,
-            body: {
-              openapi: "3.0.0",
-              paths: {
-                "/v1/items": { get: { parameters: [{ name: "page", in: "query" }] } },
-              },
-            },
-          });
-        }
-        if (url.includes("page=invalid")) return JSON.stringify({ statusCode: 422 });
-        return JSON.stringify({ statusCode: 200 });
-      },
+      mockWebFetch: () => JSON.stringify({ statusCode: 403, body: { error: "forbidden" } }),
       responses: [
+        textResult("Initial summary before gap check."),
+        {
+          finishReason: "tool-calls",
+          text: "",
+          toolCalls: [
+            {
+              id: "goal-verify-admin-export",
+              name: "WebFetch",
+              input: { url: "https://goal.example.test/v1/admin/export" },
+            },
+          ],
+          usage: {},
+        },
         textResult(
-          [
-            "Initial summary before checks.",
-            "Passive bundle: https://sentry.goal.example.test/assets/app.mjs",
-            'import "./runtime.mjs";',
-            "//# sourceMappingURL=./app.js.map",
-            'import "/chunks/runtime";',
-            'new URL(location.href).searchParams.get("passiveOnly");',
-            'fetch("/v1/not-tested?passiveOnly=1");',
-            'const config = { SENTRY_DSN: "PRIVATE_SENTRY_VALUE" };',
-          ].join("\n"),
+          "Verified /v1/admin/export returns 403.\n[Fact: 跳过 /v1/health：静态健康检查，与权限提升目标无关]",
         ),
-        {
-          finishReason: "tool-calls",
-          text: "",
-          toolCalls: [
-            {
-              id: "goal-openapi",
-              name: "WebFetch",
-              input: { url: "https://goal.example.test/openapi.json" },
-            },
-            {
-              id: "goal-valid-page",
-              name: "WebFetch",
-              input: { url: "https://goal.example.test/v1/items?page=1" },
-            },
-          ],
-          usage: {},
-        },
-        textResult("Checked OpenAPI and valid request."),
-        {
-          finishReason: "tool-calls",
-          text: "",
-          toolCalls: [
-            {
-              id: "goal-invalid-page",
-              name: "WebFetch",
-              input: { url: "https://goal.example.test/v1/items?page=invalid" },
-            },
-          ],
-          usage: {},
-        },
-        textResult("Verified single-parameter boundary; all checks complete."),
       ],
     });
 
     await runtime.executeTurn(goal.objective);
 
-    expect(webFetchExecutions()).toBe(3);
-    expect(requests).toHaveLength(5);
+    expect(webFetchExecutions()).toBe(1);
+    expect(requests).toHaveLength(3);
     expect(requests[1]!.tools?.length).toBeGreaterThan(0);
-    expect(requests[3]!.tools?.length).toBeGreaterThan(0);
     const notices = coverageNotices(store);
-    expect(notices).toHaveLength(2);
-    const noticeBodies = notices.map((message: any) => noticeText(store, message));
-    const targetGapSections = noticeBodies.map(
-      (body) => body.split("Same-business-line passive intel", 1)[0]!,
-    );
-    expect(targetGapSections.join("\n")).not.toContain("sentry.goal.example.test");
-    expect(noticeBodies.join("\n")).not.toContain("/v1/not-tested");
-    expect(noticeBodies.join("\n")).not.toContain("PRIVATE_SENTRY_VALUE");
-    expect(noticeBodies.join("\n")).toContain("sentry.goal.example.test");
-    expect(
-      notices.map((message: any) => remainingCoverageCounts(noticeText(store, message)).at(-1)),
-    ).toEqual(["4", "3"]);
+    expect(notices).toHaveLength(1);
+    expect(noticeText(store, notices[0]!)).toContain("/v1/admin/export");
 
     const finalReport = await readExecutionCoverage(
       runtime as never,
@@ -531,35 +513,22 @@ describe("execution coverage continuation in a runtime turn", () => {
       goal,
     );
     expect(finalReport?.hasGaps).toBe(false);
-    expect(finalReport?.businessLines[0]?.domains[0]).toMatchObject({
-      hostname: "goal.example.test",
-      covered: true,
-      checks: { http: true, parameterBoundary: true, openApi: true },
-    });
+    expect(finalReport?.businessLines[0]?.domains[0]?.endpoints).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: "/v1/admin/export", tested: true }),
+        expect.objectContaining({ path: "/v1/health", tested: false, skipped: true }),
+      ]),
+    );
   });
 
-  it("caps active /goal coverage continuations at five per turn while keeping tools enabled", async () => {
+  it("caps active /goal gap-filling continuations at five per turn while keeping tools enabled", async () => {
     const store = createRecordingMessageStore();
     const sessionId = createSessionId("coverage-active-goal-five-cap");
-    const goal = {
-      sessionID: sessionId,
-      targetID: "coverage-active-goal-five-cap",
-      objective: "/goal Review API coverage for https://goal.example.test.",
-      summaryTitle: null,
-      status: "active",
-      tokenBudget: null,
-      tokensUsed: 0,
-      timeUsedSeconds: 0,
-      time: { created: 1, updated: 1 },
-    } satisfies SessionGoal;
-    Object.assign(store, {
-      async getProjectPermission() {
-        return null;
-      },
-      async readTarget() {
-        return goal;
-      },
-    });
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "/goal Review the saved coverage questions.",
+    );
     const intents = [
       "Check endpoint 1.",
       "Check endpoint 2.",
@@ -590,49 +559,30 @@ describe("execution coverage continuation in a runtime turn", () => {
     await runtime.executeTurn(goal.objective);
 
     expect(localToolExecutions()).toBe(1);
-    expect(requests).toHaveLength(7);
+    expect(requests).toHaveLength(MAX_COVERAGE_REVIEW_CONTINUATIONS + 2);
     for (const request of requests) expect(request.tools?.length).toBeGreaterThan(0);
     const notices = coverageNotices(store);
     expect(notices).toHaveLength(MAX_COVERAGE_REVIEW_CONTINUATIONS);
     expect(
-      notices.map((message: any) => remainingCoverageCounts(noticeText(store, message)).at(-1)),
+      notices.map((message: any) => remainingCounts(noticeText(store, message)).at(-1)),
     ).toEqual(["4", "3", "2", "1", "0"]);
   });
 
   it("ends early when a report-only goal's last open intent is concluded", async () => {
     const store = createRecordingMessageStore();
     const sessionId = createSessionId("coverage-report-only-goal");
-    const goal = {
-      sessionID: sessionId,
-      targetID: "coverage-report-only-goal",
-      objective: "/goal Review the recorded API coverage questions.",
-      summaryTitle: null,
-      status: "active",
-      tokenBudget: null,
-      tokensUsed: 0,
-      timeUsedSeconds: 0,
-      time: { created: 1, updated: 1 },
-    } satisfies SessionGoal;
-    Object.assign(store, {
-      async readTarget() {
-        return goal;
-      },
-    });
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "/goal Review the recorded coverage questions.",
+    );
     const intent = "Explain which result remains unknown.";
-    const historyMessageId = createMessageId("coverage-report-only-existing-intent");
-    await store.saveMessage({
-      id: historyMessageId,
-      sessionID: sessionId,
-      role: "assistant",
-      time: { created: 1 },
-    });
-    await store.savePart({
-      id: createPartId(),
-      messageID: historyMessageId,
-      sessionID: sessionId,
-      type: "text",
-      text: `[Intent: ${intent}]`,
-    });
+    await persistCoverageText(
+      store,
+      sessionId,
+      "coverage-report-only-existing-intent",
+      `[Intent: ${intent}]`,
+    );
     const continuation = wrapSystemReminderForSource(
       "target_continuation",
       formatGoalContinuationPrompt(goal, {
@@ -655,12 +605,13 @@ describe("execution coverage continuation in a runtime turn", () => {
     });
 
     expect(requests).toHaveLength(2);
+    expect(requests[0]!.tools?.length).toBeGreaterThan(0);
     expect(requests[1]!.tools?.length).toBeGreaterThan(0);
     const notices = coverageNotices(store);
     expect(notices).toHaveLength(1);
     const reminder = noticeText(store, notices[0]!);
     expect(reminder).toContain("Remaining coverage continuations: 4");
-    expect(reminder).not.toContain("Remaining review continuations:");
+    expect(reminder).not.toContain("in text only");
     const finalReport = await readExecutionCoverage(
       runtime as never,
       continuation,
@@ -674,6 +625,11 @@ describe("execution coverage continuation in a runtime turn", () => {
   it("uses persisted native WebFetch records outside borrowed memory and excludes an abandoned branch", async () => {
     const store = createRecordingMessageStore();
     const sessionId = createSessionId("coverage-persisted-native-branch");
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "/goal Review the saved API records for https://api.example.test.",
+    );
     const keptCallId = createMessageId("coverage-kept-native-call");
     const abandonedCallId = createMessageId("coverage-abandoned-native-call");
     const abandonedCutId = createMessageId("coverage-abandoned-cut");
@@ -720,16 +676,24 @@ describe("execution coverage continuation in a runtime turn", () => {
     ).messageHistory.borrowReadOnlyRuntimeEntries();
     expect(JSON.stringify(borrowedEntries)).not.toContain("persisted-native");
 
-    await runtime.executeTurn("Review API coverage for https://api.example.test");
+    await runtime.executeTurn(goal.objective);
 
     expect(requests).toHaveLength(2);
+    expect(requests[1]!.tools?.length).toBeGreaterThan(0);
     const firstReviewPrompt = requestText(requests[1]!.messages);
     expect(firstReviewPrompt).toContain("/persisted-native");
     expect(firstReviewPrompt).not.toContain("/abandoned-branch");
   });
 
-  it("runs the existing Stop hook continuation before persisting coverage reminders", async () => {
+  it("runs the Stop hook continuation before the active goal's coverage continuation", async () => {
     const store = createRecordingMessageStore();
+    const sessionId = createSessionId("coverage-stop-hook-active-goal");
+    const goal = installActiveCoverageGoal(
+      store,
+      sessionId,
+      "/goal Review the recorded coverage question.",
+    );
+    const intent = "Explain the result recorded in the session.";
     let stopHookCalls = 0;
     const hookRunner: NonNullable<AgentRuntimeDeps["hookRunner"]> = {
       async run(input) {
@@ -744,18 +708,19 @@ describe("execution coverage continuation in a runtime turn", () => {
       },
     };
     const { requests, runtime } = createCoverageRuntime({
+      sessionId,
       hookRunner,
       store,
       responses: [
-        textResult("The initial review response is complete."),
+        textResult(`[Intent: ${intent}]`),
         textResult("The Stop hook continuation is complete."),
-        textResult("The same coverage gaps remain after the hook continuation."),
+        textResult(`[Concluded: ${intent}]`),
       ],
     });
 
-    await runtime.executeTurn("Review API coverage for https://api.example.co.uk");
+    await runtime.executeTurn(goal.objective);
 
-    expect(stopHookCalls).toBe(2);
+    expect(stopHookCalls).toBe(3);
     const hookMessageIndex = store.savedMessages.findIndex(
       (message: any) => message.semantics?.source === "hook_context",
     );
@@ -766,7 +731,7 @@ describe("execution coverage continuation in a runtime turn", () => {
     expect(coverageMessageIndex).toBeGreaterThan(hookMessageIndex);
     expect(requestText(requests[2]!.messages)).toContain("STOP_HOOK_PERSISTED_CONTEXT");
     expect(requests).toHaveLength(3);
-    expect(requests[2]!.tools).toEqual([]);
+    expect(requests[2]!.tools?.length).toBeGreaterThan(0);
     expect(coverageNotices(store)).toHaveLength(1);
   });
 });

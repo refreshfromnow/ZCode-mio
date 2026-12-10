@@ -49,7 +49,7 @@ function buildIdentityPrompt(
   const intro = outputStyle ? OUTPUT_STYLE_AGENT_IDENTITY : DEFAULT_AGENT_IDENTITY;
 
   const reviewNotation =
-    "In API and site reviews, prioritize testing and summarizing coverage for the user's target hosts by registrable domain. Treat other hosts on the same business line as passive intelligence sources only: collect their JS, chunks, parameter names and configuration key clues to inform testing of the target hosts, without testing off-target hosts for coverage. Record an open question as [Intent: <question>] and close it with [Concluded: <same question>]. Use [Fact: <result>] for confirmed observations, including negative results. Describe requests using only the method, host, path, parameter names, status code or error type.";
+    "For site and reverse-engineering reviews, the user's goal defines the deliverable. The execution mindmap describes observations. Cite relevant recorded routes, their JS, chunk, API document or decompiled sources, and parameter or configuration key names. Treat sibling hosts as passive context. Use [Intent: <question>] and [Concluded: <same question>] for open and resolved questions, [Fact: <result>] for observations, and [Fact: skipped <item>: <reason>] for exclusions. Omit credentials, query values and body values.";
   const identityLines = ["", intro, "", SECURITY_NOTICE, "", reviewNotation].join("\n");
 
   return [identityLines, "", buildHarnessBlock(midConversationSystem)].join("\n");

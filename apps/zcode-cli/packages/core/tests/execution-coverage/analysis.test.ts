@@ -13,30 +13,30 @@ function getDomain(report: ReturnType<typeof analyzeExecutionCoverage>, hostname
 }
 
 describe("analyzeExecutionCoverage", () => {
-  it("does not start an assessment for a normal message containing a link", () => {
+  it("keeps an ordinary message link as an unverified route in the passive report", () => {
     const report = analyzeExecutionCoverage({
       request: "Here is the API documentation link for reference: https://api.example.co.uk/docs",
     });
 
-    expect(report).toEqual({
-      businessLines: [],
-      openIntents: [],
-      facts: [],
-      hasGaps: false,
-    });
+    expect(report.targetHostnames).toEqual(["api.example.co.uk"]);
+    expect(getDomain(report, "api.example.co.uk").endpoints).toEqual([
+      { method: "GET", path: "/docs", parameters: [], tested: false },
+    ]);
+    expect(report.openIntents).toEqual([]);
+    expect(report.hasGaps).toBe(true);
   });
 
-  it("does not treat a read request containing a link as an API coverage assessment", () => {
+  it("keeps a read URL as an unverified visual clue", () => {
     const report = analyzeExecutionCoverage({
       request: "Read https://api.example.test/coverage",
     });
 
-    expect(report).toEqual({
-      businessLines: [],
-      openIntents: [],
-      facts: [],
-      hasGaps: false,
-    });
+    expect(report.targetHostnames).toEqual(["api.example.test"]);
+    expect(getDomain(report, "api.example.test").endpoints).toEqual([
+      { method: "GET", path: "/coverage", parameters: [], tested: false },
+    ]);
+    expect(report.openIntents).toEqual([]);
+    expect(report.hasGaps).toBe(true);
   });
 
   it("restores the most recent user API target only for an explicit continuation", () => {
@@ -201,7 +201,7 @@ describe("analyzeExecutionCoverage", () => {
       "docs.example.test",
     ]);
     const domain = getDomain(report, "api.example.test");
-    expect(domain.checks).toEqual({ http: true, parameterBoundary: true, openApi: false });
+    expect(domain.endpoints.some(({ tested }) => tested)).toBe(true);
     expect(domain.endpoints).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ method: "GET", path: "/v1/items", tested: true }),
@@ -222,11 +222,7 @@ describe("analyzeExecutionCoverage", () => {
     expect(getDomain(report, "output-only.example.org").endpoints).toEqual([
       { method: "GET", path: "/v2/catalog", parameters: [], tested: false },
     ]);
-    expect(getDomain(report, "output-only.example.org").checks).toEqual({
-      http: false,
-      parameterBoundary: false,
-      openApi: false,
-    });
+    expect(getDomain(report, "output-only.example.org").covered).toBe(false);
     expect(domain.covered).toBe(false);
     expect(report.hasGaps).toBe(true);
     expect(JSON.stringify(report)).not.toContain("memory-only.example.net");
@@ -432,7 +428,6 @@ describe("analyzeExecutionCoverage", () => {
     });
 
     const domain = getDomain(report, "api.example.co.uk");
-    expect(domain.checks.http).toBe(false);
     expect(domain.endpoints).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ path: "/failed", tested: false }),
@@ -463,10 +458,10 @@ describe("analyzeExecutionCoverage", () => {
       ],
     });
 
-    expect(getDomain(report, "api.example.co.uk").checks.parameterBoundary).toBe(true);
+    expect(getDomain(report, "api.example.co.uk").covered).toBe(true);
   });
 
-  it("requires an OpenAPI request and a request record for every discovered endpoint", () => {
+  it("covers discovered target routes without requiring an OpenAPI request", () => {
     const calls = [
       {
         toolCallId: "valid-page",
@@ -482,13 +477,6 @@ describe("analyzeExecutionCoverage", () => {
         output: { statusCode: 422 },
         status: "completed" as const,
       },
-      {
-        toolCallId: "openapi-document",
-        toolName: "WebFetch",
-        input: { url: `${target}/openapi.json` },
-        output: { statusCode: 200 },
-        status: "completed" as const,
-      },
     ];
 
     const complete = analyzeExecutionCoverage({
@@ -496,7 +484,6 @@ describe("analyzeExecutionCoverage", () => {
       toolCalls: calls,
     });
     const completeDomain = getDomain(complete, "api.example.co.uk");
-    expect(completeDomain.checks).toEqual({ http: true, parameterBoundary: true, openApi: true });
     expect(completeDomain.endpoints.every((endpoint) => endpoint.tested)).toBe(true);
     expect(completeDomain.covered).toBe(true);
 
@@ -505,7 +492,6 @@ describe("analyzeExecutionCoverage", () => {
       toolCalls: calls,
     });
     const incompleteDomain = getDomain(withUndispatchedEndpoint, "api.example.co.uk");
-    expect(incompleteDomain.checks).toEqual({ http: true, parameterBoundary: true, openApi: true });
     expect(incompleteDomain.endpoints.some((endpoint) => !endpoint.tested)).toBe(true);
     expect(incompleteDomain.covered).toBe(false);
   });
@@ -551,7 +537,6 @@ describe("analyzeExecutionCoverage", () => {
     });
 
     const domain = getDomain(report, "api.example.test");
-    expect(domain.checks).toEqual({ http: true, parameterBoundary: true, openApi: true });
     expect(domain.endpoints).toContainEqual(
       expect.objectContaining({
         method: "GET",
@@ -603,7 +588,7 @@ describe("analyzeExecutionCoverage", () => {
     expect(explicitEmptySnapshot.openIntents).toEqual([]);
   });
 
-  it("keeps check results isolated between subdomains under the same root domain", () => {
+  it("keeps endpoint observations isolated between subdomains under the same root domain", () => {
     const report = analyzeExecutionCoverage({
       request: "Assess https://api.example.co.uk and https://docs.example.co.uk.",
       toolCalls: [
@@ -626,10 +611,8 @@ describe("analyzeExecutionCoverage", () => {
 
     const api = getDomain(report, "api.example.co.uk");
     const docs = getDomain(report, "docs.example.co.uk");
-    expect(api.checks.http).toBe(true);
-    expect(api.checks.openApi).toBe(true);
-    expect(docs.checks.http).toBe(true);
-    expect(docs.checks.openApi).toBe(false);
+    expect(api.endpoints).toContainEqual(expect.objectContaining({ path: "/openapi.json", tested: true }));
+    expect(docs.endpoints).toContainEqual(expect.objectContaining({ path: "/", tested: true }));
   });
 
   it("registers a JavaScript URL and retains only parameter names found through searchParams", () => {
@@ -662,6 +645,7 @@ describe("analyzeExecutionCoverage", () => {
     const domain = getDomain(report, "api.example.co.uk");
     expect(domain.scripts).toContainEqual({
       path: "/assets/app.js",
+      kind: "js",
       parameters: ["page"],
       unreferencedParameters: ["page"],
     });
@@ -727,6 +711,7 @@ describe("analyzeExecutionCoverage", () => {
     expect(getDomain(report, "ui.example.co.uk").scripts).toEqual([
       {
         path: "/assets/app.js",
+        kind: "js",
         parameters: [
           "category",
           "lookup",

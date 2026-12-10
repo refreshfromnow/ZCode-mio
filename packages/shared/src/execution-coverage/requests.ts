@@ -63,12 +63,11 @@ export interface RecordedRequest {
   method: string;
   url: URL;
   rawPath?: string;
-  parameters: Map<string, string>;
+  body?: string;
+  parameters: Set<string>;
   completed: boolean;
   status?: number;
-  businessSuccess?: boolean;
-  /** Mixed stdout can confirm a visit, but cannot establish a parameter comparison. */
-  sharedOutput?: boolean;
+  responsePreview?: string;
 }
 
 export interface TranscriptVisit {
@@ -79,85 +78,45 @@ export interface TranscriptVisit {
   discardsBody?: boolean;
 }
 
-const BUSINESS_FIELDS = ["errcode", "code", "error", "ok", "success"] as const;
-
-function codeSucceeded(value: unknown, httpCodes: boolean): boolean | undefined {
-  if (typeof value === "number" || (typeof value === "string" && /^-?\d+$/.test(value))) {
-    const code = Number(value);
-    if (Number.isFinite(code)) return code === 0 || (httpCodes && code >= 200 && code < 300);
-  }
-  if (typeof value === "string") {
-    if (/^(?:ok|success)$/i.test(value)) return true;
-    if (/^(?:err(?:or)?|fail(?:ed|ure)?|invalid)(?:$|[_:-])/i.test(value)) return false;
-  }
-  return undefined;
-}
-
-function businessSucceeded(body: unknown): boolean | undefined {
-  if (Array.isArray(body)) return true;
-  const data = record(body);
-  if (!data) return;
-  const states: boolean[] = [];
-  for (const field of BUSINESS_FIELDS) {
-    if (!Object.hasOwn(data, field)) continue;
-    const value = data[field];
-    if (field === "error") {
-      const present =
-        value && typeof value === "object"
-          ? Object.keys(value).length > 0
-          : typeof value === "string"
-            ? value.trim().length > 0
-            : Boolean(value);
-      states.push(!present);
-    } else if (field === "errcode" || field === "code") {
-      const success = codeSucceeded(value, field === "code");
-      if (success !== undefined) states.push(success);
-    } else if (typeof value === "boolean") states.push(value);
-  }
-  if (states.length) return states.every(Boolean);
-  // 普通 JSON 对象可与含明确错误的正文配对。未识别的状态值不作为成功记录。
-  return BUSINESS_FIELDS.some((field) => Object.hasOwn(data, field)) ? undefined : true;
-}
-
-export function responseOutcome(
-  output: unknown,
-): Pick<RecordedRequest, "status" | "businessSuccess"> {
+export function responseOutcome(output: unknown): Pick<RecordedRequest, "status"> {
   const envelope = record(output);
   const status = typeof envelope?.status === "number" ? envelope.status : envelope?.statusCode;
-  let body = envelope?.body ?? envelope?.stdout ?? envelope?.result;
-  if (body === undefined) {
-    // 传输层的成功状态不能替代缺失的 JSON 正文。
-    body = !envelope
-      ? output
-      : BUSINESS_FIELDS.some((field) => Object.hasOwn(envelope, field))
-        ? envelope
-        : envelope.data;
-  }
+  if (typeof status === "number") return { status };
+  const body = envelope?.body ?? envelope?.stdout ?? envelope?.result ?? output;
+  let text = typeof body === "string" ? body.trimStart() : "";
   let headerStatus: number | undefined;
-  if (typeof body === "string") {
-    let text = body.trimStart();
-    let header: RegExpExecArray | null;
-    while ((header = /^HTTP\/[\d.]+[ \t]+(\d{3})\b/i.exec(text))) {
-      headerStatus = Number(header[1]);
-      const separator = /\r?\n\r?\n/.exec(text);
-      text = separator ? text.slice(separator.index + separator[0].length).trimStart() : "";
-    }
-    body = decodeOutput(text);
+  let header: RegExpExecArray | null;
+  while ((header = /^HTTP\/[\d.]+[ \t]+(\d{3})\b/i.exec(text))) {
+    headerStatus = Number(header[1]);
+    const separator = /\r?\n\r?\n/.exec(text);
+    text = separator ? text.slice(separator.index + separator[0].length).trimStart() : "";
   }
-  return {
-    status: typeof status === "number" ? status : headerStatus,
-    businessSuccess: businessSucceeded(body),
-  };
+  return { status: headerStatus };
 }
 
-export function collectParams(
-  parameters: Map<string, string>,
-  kind: string,
-  values: URLSearchParams,
-): void {
-  for (const name of new Set(values.keys())) {
-    parameters.set(`${kind}:${name}`, JSON.stringify(values.getAll(name)));
+export function trimPreview(value: unknown, limit = 240): string | undefined {
+  let raw: string | undefined;
+  if (typeof value === "string") raw = value;
+  else if (value && typeof value === "object") {
+    const data = record(value);
+    const candidate = data?.stdout ?? data?.body ?? data?.result ?? data?.content ?? data?.text;
+    if (typeof candidate === "string") raw = candidate;
+    else if (candidate !== undefined) {
+      try {
+        raw = JSON.stringify(candidate);
+      } catch {
+        raw = undefined;
+      }
+    }
   }
+  if (!raw) return undefined;
+  const compact = raw.replace(/\s+/g, " ").trim();
+  if (!compact) return undefined;
+  return compact.length > limit ? compact.slice(0, limit - 1) + "…" : compact;
+}
+
+export function collectParams(parameters: Set<string>, values: URLSearchParams): void {
+  for (const name of values.keys()) parameters.add(name);
 }
 
 const DISPLAY_COMMANDS = new Set(["head", "tail", "jq", "grep", "rg", "cut", "sed", "tr", "wc"]);
@@ -404,16 +363,14 @@ function literalCurl(args: string[]): LiteralRequest | undefined {
     };
 }
 
-function requestParameters(request: LiteralRequest): Map<string, string> {
-  const parameters = new Map<string, string>();
-  collectParams(parameters, "query", request.url.searchParams);
+function requestParameters(request: LiteralRequest): Set<string> {
+  const parameters = new Set(request.url.searchParams.keys());
   if (request.body) {
     const body = record(decodeOutput(request.body));
     if (body) {
-      for (const [name, value] of Object.entries(body))
-        parameters.set(`body:${name}`, JSON.stringify(value));
+      for (const name of Object.keys(body)) parameters.add(name);
     } else if (request.body.includes("="))
-      collectParams(parameters, "body", new URLSearchParams(request.body));
+      collectParams(parameters, new URLSearchParams(request.body));
   }
   return parameters;
 }
@@ -445,6 +402,7 @@ export function transcriptCurl(command: string): TranscriptVisit | undefined {
       method: request.method,
       url: request.url,
       rawPath: request.rawPath,
+      ...(request.body ? { body: trimPreview(request.body, 300) } : {}),
       parameters: requestParameters(request),
       completed: false,
     },
@@ -483,7 +441,17 @@ export function requestsFromCall(call: CoverageToolCall, output: unknown): Recor
   const requests: LiteralRequest[] = [];
   if (call.toolName === "WebFetch" || /^(?:mcp__[\w-]+__)?browser_navigate$/.test(call.toolName)) {
     const url = typeof input.url === "string" ? httpUrl(input.url) : undefined;
-    if (url) requests.push({ url, method: "GET" });
+    const method =
+      typeof input.method === "string" && /^(?:GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)$/i.test(input.method)
+        ? input.method.toUpperCase()
+        : "GET";
+    const body =
+      typeof input.body === "string"
+        ? input.body
+        : input.body && typeof input.body === "object"
+          ? JSON.stringify(input.body)
+          : undefined;
+    if (url) requests.push({ url, method, ...(body ? { body } : {}) });
   } else if (call.toolName === "Bash") {
     const commands = recordedCurlArguments(input.command);
     if (!commands) return [];
@@ -503,14 +471,17 @@ export function requestsFromCall(call: CoverageToolCall, output: unknown): Recor
     if (completed && commands.lastChain && !hasSeparateHeadResponses(requests, result))
       firstConfirmed = commands.lastChain;
   }
-  // 合并输出没有请求与响应的一一对应关系，不能借用其中的状态码或业务正文判定参数边界。
+  // 批次共用输出时，状态码须由 transcript 中可逐项归属的响应提供。
   const outcome = requests.length === 1 ? responseOutcome(output) : {};
+  const preview = requests.length === 1 ? trimPreview(output) : undefined;
   return requests.map((request, index) => ({
     url: request.url,
     method: request.method,
     rawPath: request.rawPath,
+    ...(request.body ? { body: trimPreview(request.body, 300) } : {}),
     parameters: requestParameters(request),
     completed: completed && index >= firstConfirmed,
+    ...(preview ? { responsePreview: preview } : {}),
     ...outcome,
   }));
 }
@@ -522,37 +493,5 @@ export function bashDiscoveryText(call: CoverageToolCall): string | undefined {
   return command.replace(
     /(?:^|(?<=\s))(?:--(?:header|cookie(?:-jar)?|user(?:-agent)?|referer|write-out|output|dump-header|max-time|connect-timeout|max-redirs|connect-to|resolve|proxy|data(?:-raw|-urlencode|-binary)?|json)(?:=|[ \t]+)|-[sSfiLvIkgG46]*[HAbewomucDxd][ \t]*)(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s;&|]+)/g,
     " ",
-  );
-}
-
-function hasSingleParameterChange(
-  successes: RecordedRequest[],
-  rejections: RecordedRequest[],
-): boolean {
-  if (!successes.length || !rejections.length) return false;
-  for (const accepted of successes) {
-    for (const rejected of rejections) {
-      let differences = 0;
-      for (const name of new Set([...accepted.parameters.keys(), ...rejected.parameters.keys()])) {
-        if (accepted.parameters.get(name) !== rejected.parameters.get(name) && ++differences > 1)
-          break;
-      }
-      if (differences === 1 && !accepted.sharedOutput && !rejected.sharedOutput) return true;
-    }
-  }
-  return false;
-}
-
-export function boundaryPairRecorded(requests: readonly RecordedRequest[]): boolean {
-  const httpSuccess = requests.filter(
-    ({ status }) => status !== undefined && status >= 200 && status < 300,
-  );
-  const httpRejection = requests.filter(({ status }) => status === 400 || status === 422);
-  return (
-    hasSingleParameterChange(httpSuccess, httpRejection) ||
-    hasSingleParameterChange(
-      httpSuccess.filter(({ businessSuccess }) => businessSuccess === true),
-      httpSuccess.filter(({ businessSuccess }) => businessSuccess === false),
-    )
   );
 }

@@ -1,9 +1,7 @@
 import {
   analyzeExecutionCoverage,
   displayCoverageUrl,
-  executionCoverageTargets,
   goalCoverageTargets,
-  isExecutionCoverageGoal,
   recordedBashOutput,
   type CoverageToolCall,
 } from "@zcode/shared/execution-coverage";
@@ -41,15 +39,10 @@ export function coverageFromProjection(
   const messages: { role: "user" | "assistant"; text: string }[] = [];
   const toolCalls: CoverageToolCall[] = [];
   const goalUrls = goal ? goalCoverageTargets(goal.objective) : [];
-  const targetLabel = (url: URL) => displayCoverageUrl(url);
-  const targets = new Set(goalUrls.map(targetLabel));
-  const inferFromHistory = goal && !goalUrls.length && isExecutionCoverageGoal(goal.objective);
   for (const row of rows) {
     if (row.kind === "userInput" && row.origin === "realUser") {
       const text = row.text.slice(0, row.epilogueStart);
       messages.push({ role: "user", text });
-      const urls = inferFromHistory ? goalCoverageTargets(text) : executionCoverageTargets(text);
-      for (const url of urls) targets.add(targetLabel(url));
     } else if (row.kind === "assistantText") {
       messages.push({ role: "assistant", text: row.text });
     } else if (row.kind === "toolCall") {
@@ -73,11 +66,9 @@ export function coverageFromProjection(
       });
     }
   }
-  // 原用户消息保留请求方法和路径。传递显式来源可让共享分析器把相对路径归入用户指定的站点。
-  const userOrigins = new Set([...targets].map((target) => new URL(target).origin));
   const report = analyzeExecutionCoverage(
     {
-      request: userOrigins.size ? "Review API coverage for " + [...userOrigins].join(" ") : "",
+      request: "",
       goalObjective: goal?.objective,
       messages,
       toolCalls,
@@ -85,20 +76,20 @@ export function coverageFromProjection(
         content,
         status: status === "inProgress" ? "in_progress" : status,
       })),
+      includeLocalDetails: true,
     },
     "transcript",
   );
-  if (inferFromHistory && !targets.size)
-    for (const line of report.businessLines) targets.add(line.rootDomain);
   const domains = report.businessLines.flatMap((line) => line.domains);
-  return {
-    report,
-    targets: [
-      ...new Set(
-        [...targets].map((target) =>
-          target.includes("://") ? displayCoverageUrl(new URL(target), domains) : target,
-        ),
-      ),
-    ],
-  };
+  const hosts = new Set(report.targetHostnames);
+  const addresses = [
+    ...goalUrls,
+    ...messages.flatMap(({ role, text }) => (role === "user" ? goalCoverageTargets(text) : [])),
+  ];
+  const targets = hosts.size
+    ? addresses
+        .filter((url) => hosts.has(url.hostname))
+        .map((url) => displayCoverageUrl(url, domains))
+    : report.businessLines.map((line) => line.rootDomain);
+  return { report, targets: [...new Set(targets)] };
 }

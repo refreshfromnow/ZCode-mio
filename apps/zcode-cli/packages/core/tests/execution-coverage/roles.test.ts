@@ -134,11 +134,6 @@ describe("execution coverage target and passive intelligence roles", () => {
       role: "intel",
       covered: false,
     });
-    expect(getDomain(report, "api.example.test").checks).toEqual({
-      http: true,
-      parameterBoundary: true,
-      openApi: true,
-    });
     expect(getDomain(report, "ui.example.test").scripts).toContainEqual(
       expect.objectContaining({
         parameters: ["filter", "page", "targetMissing"],
@@ -164,15 +159,8 @@ describe("execution coverage target and passive intelligence roles", () => {
 
     const reportText = coverageGapText(report);
     const targetText = coverageGapText(report, "targets");
-    const reminder = coverageReminder(reportText, 4, {
-      goal: {
-        status: "active",
-        objective: "/goal Review this site's API coverage.",
-      },
-    });
-    const intelStart = reportText.indexOf(
-      "Same-business-line passive intel (collect JS/chunks/params/key clues to inform target testing; excluded from coverage):",
-    );
+    const reminder = coverageReminder(reportText, 4);
+    const intelStart = reportText.indexOf("Same-business-line passive intel:");
     expect(intelStart).toBeGreaterThan(0);
     expect(reportText.slice(0, intelStart)).not.toContain("sentry.example.test");
     expect(reportText.slice(0, intelStart)).not.toContain("/v1/private");
@@ -190,8 +178,9 @@ describe("execution coverage target and passive intelligence roles", () => {
     expect(targetText).not.toContain("SENTRY_DSN");
     expect(targetText).toContain("targetMissing");
     expect(reminder).toContain("targetMissing");
-    expect(reminder).toContain("passive intelligence sources only");
-    expect(reminder).toContain("do not test or fuzz off-target hosts");
+    expect(reminder).toContain("available tools");
+    expect(reminder).not.toContain("in text only");
+    expect(reminder).toContain("Same-business-line passive intel:");
     expect(reminder).toContain("sentry.example.test");
     expect(reminder).toContain('"bypassOnly"');
     expect(reminder).toContain('"AUTH_TOKEN"');
@@ -286,7 +275,6 @@ describe("execution coverage target and passive intelligence roles", () => {
     expect(getDomain(report, "api.example.test")).toMatchObject({
       role: "target",
       covered: true,
-      checks: { http: true, parameterBoundary: true, openApi: true },
     });
     expect(getDomain(report, "api.example.test").endpoints.every(({ tested }) => tested)).toBe(
       true,
@@ -308,14 +296,17 @@ describe("execution coverage target and passive intelligence roles", () => {
 
     const reportText = coverageGapText(report);
     const targetsText = coverageGapText(report, "targets");
-    expect(reportText).toContain("covered domains 1/1");
+    expect(reportText).not.toContain("covered domains");
+    expect(reportText).not.toContain("tested endpoints");
     expect(reportText).toContain("sentry.example.test");
     expect(reportText).toContain("/assets/runtime.mjs");
     expect(reportText).toContain("/assets/app.js.map");
     expect(reportText).toContain("/chunks/runtime");
     expect(reportText).toContain('"SENTRY_DSN"');
     expect(targetsText).not.toContain("sentry.example.test");
+    expect(targetsText).not.toContain("api.example.test");
     expect(targetsText).not.toContain("/v1/not-tested");
+    expect(targetsText).not.toContain("/v1/health");
     expect(targetsText).not.toContain("SENTRY_DSN");
     expect(JSON.stringify(report)).not.toContain("PRIVATE_SENTRY_VALUE");
     expect(reportText).not.toContain("PRIVATE_SENTRY_VALUE");

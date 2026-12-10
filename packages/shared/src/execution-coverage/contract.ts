@@ -1,7 +1,11 @@
 export type {
+  ArtifactSourceKind,
+  CoverageArtifact,
   CoverageToolCall,
+  LocalArtifactCoverage,
   DomainCoverage,
   EndpointCoverage,
+  EndpointTestRecord,
   ExecutionCoverage,
   ExecutionCoverageInput,
 } from "./types.js";

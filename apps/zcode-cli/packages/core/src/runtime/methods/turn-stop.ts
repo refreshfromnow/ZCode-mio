@@ -255,25 +255,24 @@ export async function finishModelStepWithoutToolCalls(
     return "continue";
   }
   const count = state.coverageContinuationCount ?? 0;
-  if (count < MAX_COVERAGE_CONTINUATIONS) {
+  const goal = count < MAX_COVERAGE_CONTINUATIONS
+    ? await this.readSessionTargetForContext?.(state.turnTraceContext)
+    : undefined;
+  if (isActiveCoverageGoal(goal)) {
     // 续跑提示可引用验证器列出的地址，只有真实用户输入可以直接指定复核范围。
     const initialRequest = state.inputVisibility === "model-only" ? "" : state.input;
     const request =
       state.currentUserMessageId === state.userMessageId
         ? initialRequest
         : (latestCoverageUserText(state.turnRequestState.entries) ?? "");
-    // 分析与提醒使用同一次目标读取，避免会话目标在两次读取之间被更新。
-    const goal = (await this.readSessionTargetForContext?.(state.turnTraceContext)) ?? null;
     const report = await readExecutionCoverage(this, request, state.turnTraceContext, goal);
     const summary = report?.hasGaps ? coverageGapText(report, "targets") : undefined;
     // 只比较目标缺项。旁路脚本和配置键的变化不占用本轮续跑次数。
     if (report && summary !== undefined && summary !== state.coverageReviewSummary) {
       const nextCount = count + 1;
-      const activeCoverageGoal = isActiveCoverageGoal(goal);
       const body = coverageReminder(
         coverageGapText(report),
         MAX_COVERAGE_CONTINUATIONS - nextCount,
-        { goal },
       );
       await persistAnnouncements(
         this,
@@ -283,7 +282,7 @@ export async function finishModelStepWithoutToolCalls(
       );
       state.coverageContinuationCount = nextCount;
       state.coverageReviewSummary = summary;
-      state.coverageReviewTextOnly = !activeCoverageGoal;
+      state.coverageReviewTextOnly = false;
       state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
       return "continue";
     }

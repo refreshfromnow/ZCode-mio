@@ -166,14 +166,11 @@ export async function readExecutionCoverage(
   traceContext: TraceContext,
   sessionGoal?: SessionGoal | null,
 ): Promise<ExecutionCoverage | undefined> {
-  let goalObjective: string | undefined;
-  let goal = sessionGoal;
-  if (!executionCoverageTargets(request).length) {
-    // 自动续跑的本轮输入是合成提示，评估范围由原生会话目标提供。
-    if (goal === undefined) goal = await runtime.readSessionTargetForContext?.(traceContext);
-    if (goal && isExecutionCoverageGoal(goal.objective)) goalObjective = goal.objective;
-    else if (!isExecutionCoverageRequest(request)) return;
-  }
+  const goal = sessionGoal === undefined && !executionCoverageTargets(request).length
+    ? await runtime.readSessionTargetForContext?.(traceContext)
+    : sessionGoal;
+  const goalObjective = goal && isExecutionCoverageGoal(goal.objective) ? goal.objective : undefined;
+  if (!goalObjective && !isExecutionCoverageRequest(request)) return;
   let transcript: Transcript | undefined;
   const store = runtime.sessionStore;
   if (store) {
@@ -215,12 +212,6 @@ export async function readExecutionCoverage(
   );
 }
 
-const CHECK_NAMES = {
-  http: "HTTP connectivity",
-  parameterBoundary: "route parameter boundary",
-  openApi: "OpenAPI document",
-} as const;
-
 function quoted(text: string): string {
   return JSON.stringify(text).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
 }
@@ -229,111 +220,63 @@ function parameterList(names: Iterable<string>): string {
   return [...new Set(names)].sort().map(quoted).join(", ");
 }
 
-const PASSIVE_INTEL_HEADING =
-  "Same-business-line passive intel (collect JS/chunks/params/key clues to inform target testing; excluded from coverage):";
+type Finding = NonNullable<ExecutionCoverage["localArtifacts"]>[number];
 
-function passiveIntelText(report: ExecutionCoverage): string {
-  const lines: string[] = [];
-  for (const { domains } of report.businessLines) {
-    for (const domain of domains) {
-      if (domain.role !== "intel" || !domain.scripts.length) continue;
-      lines.push("  " + domain.hostname);
-      for (const script of domain.scripts) {
-        const fields = ["JS/chunk " + quoted(script.path)];
-        if (script.parameters.length)
-          fields.push("parameter names: " + parameterList(script.parameters));
-        if (script.intelClues?.length)
-          fields.push("configuration keys: " + parameterList(script.intelClues));
-        lines.push("    " + fields.join(" · "));
-      }
-    }
-  }
-  return lines.length ? ["", PASSIVE_INTEL_HEADING, ...lines].join("\n") : "";
+function pendingRoutes(endpoints: Finding["endpoints"]): string[] {
+  return endpoints.filter((entry) => !entry.tested && !entry.skipped).map((entry) => {
+    const tags = entry.sources?.map((kind) => "[" + kind + "]").join(" ") ?? "";
+    const names = entry.parameters.length ? " (parameters: " + parameterList(entry.parameters) + ")" : "";
+    return "    " + [tags, entry.method, quoted(entry.path)].filter(Boolean).join(" ") + names;
+  });
+}
+
+function pendingParameters(path: string, kind: string | undefined, names: string[]): string[] {
+  if (!names.length) return [];
+  const label = kind ? "[" + kind + "] " : "";
+  return ["    " + label + quoted(path) + " · unreferenced parameters: " + parameterList(names)];
 }
 
 export function coverageGapText(
   report: ExecutionCoverage,
   view: "report" | "targets" = "report",
 ): string {
-  const lines = ["Coverage gaps in the supplied records:"];
-  const targets = new Set(report.targetHostnames);
-  if (targets.size) lines.push("User-specified target hosts: " + parameterList(targets));
-  const summaries = report.businessLines.map((line) => {
-    const domains = line.domains.filter((domain) => domain.role !== "intel");
-    const endpoints = domains.flatMap((domain) => domain.endpoints);
-    const covered = domains.filter((domain) => domain.covered).length;
-    const tested = endpoints.filter((endpoint) => endpoint.tested).length;
-    const names = parameterList(
-      domains.flatMap((domain) =>
-        domain.scripts.flatMap((script) => script.unreferencedParameters),
-      ),
-    );
-    return {
-      rootDomain: line.rootDomain,
-      domains,
-      covered,
-      tested,
-      total: endpoints.length,
-      names,
-      target: domains.some((domain) => targets.has(domain.hostname)),
-      gaps: covered < domains.length || Boolean(names),
-    };
-  });
-  summaries.sort(
-    (a, b) =>
-      Number(b.target) - Number(a.target) ||
-      Number(b.gaps) - Number(a.gaps) ||
-      a.rootDomain.localeCompare(b.rootDomain),
-  );
-  for (const line of summaries) {
-    if (!line.domains.length) continue;
-    lines.push(
-      `${line.rootDomain} (covered domains ${line.covered}/${line.domains.length}, tested endpoints ${line.tested}/${line.total})`,
-      `  JS parameter names absent from recorded API requests: ${line.names || "none"}`,
-    );
-    const domains = line.domains.toSorted(
-      (a, b) =>
-        Number(targets.has(b.hostname)) - Number(targets.has(a.hostname)) ||
-        Number(a.covered) - Number(b.covered) ||
-        a.hostname.localeCompare(b.hostname),
-    );
+  const lines = ["Open items in the session records:"];
+  const references: string[] = [];
+  for (const { domains } of report.businessLines) {
     for (const domain of domains) {
-      const scripts = domain.scripts
-        .filter((script) => script.unreferencedParameters.length > 0)
-        .sort((a, b) => a.path.localeCompare(b.path));
-      if (domain.covered && !scripts.length) continue;
-      const missing = (Object.keys(CHECK_NAMES) as (keyof typeof CHECK_NAMES)[])
-        .filter((key) => !domain.checks[key])
-        .map((key) => CHECK_NAMES[key]);
-      lines.push(
-        `  ${domain.hostname}${missing.length ? ` (unverified: ${missing.join(", ")})` : ""}`,
-      );
-      const untested = domain.endpoints
-        .filter((endpoint) => !endpoint.tested)
-        .sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
-      for (const endpoint of untested) {
-        const params = parameterList(endpoint.parameters);
-        lines.push(
-          `    ${endpoint.method} ${quoted(endpoint.path)}${params ? ` (parameters: ${params})` : ""}`,
-        );
+      if (domain.role === "intel") {
+        if (view === "targets" || !domain.scripts.length) continue;
+        references.push("  " + quoted(domain.hostname));
+        for (const script of domain.scripts) {
+          const fields = [script.kind ? "[" + script.kind + "]" : script.intelClues?.length ? "[config]" : "", quoted(script.path)];
+          if (script.parameters.length) fields.push("parameter names: " + parameterList(script.parameters));
+          if (script.intelClues?.length) fields.push("configuration keys: " + parameterList(script.intelClues));
+          references.push("    " + fields.filter(Boolean).join(" · "));
+        }
+        continue;
       }
-      for (const script of scripts) {
-        lines.push(
-          `    JS ${quoted(script.path)} (parameter names absent from recorded API requests: ${parameterList(script.unreferencedParameters)})`,
-        );
-      }
+      const items = [
+        ...pendingRoutes(domain.endpoints),
+        ...domain.scripts.flatMap((item) => pendingParameters(item.path, item.kind, item.unreferencedParameters)),
+      ];
+      if (items.length) lines.push("  " + quoted(domain.hostname), ...items);
     }
+  }
+  for (const artifact of report.localArtifacts ?? []) {
+    if (artifact.hostname) continue;
+    const items = [
+      ...pendingRoutes(artifact.endpoints),
+      ...pendingParameters(artifact.path, artifact.kind, artifact.unreferencedParameters),
+    ];
+    if (items.length) lines.push("  " + quoted(artifact.path), ...items);
   }
   if (report.openIntents.length) {
     lines.push("Open review questions:");
     const domains = report.businessLines.flatMap((line) => line.domains);
-    for (const question of report.openIntents.map((text) => redactCoverageNote(text, domains)).sort())
+    for (const question of report.openIntents.map((item) => redactCoverageNote(item, domains)).sort())
       lines.push(quoted(question));
   }
-  if (view === "report") {
-    const reference = passiveIntelText(report);
-    if (reference) lines.push(reference);
-  }
+  if (references.length) lines.push("", "Same-business-line passive intel:", ...references);
   return lines.join("\n");
 }
 
@@ -343,25 +286,13 @@ export function isActiveCoverageGoal(
   return goal?.status === "active" && isExecutionCoverageGoal(goal.objective);
 }
 
-export function coverageReminder(
-  summary: string,
-  remaining: number,
-  options: { goal?: Pick<SessionGoal, "status" | "objective"> | null } = {},
-): string {
-  if (isActiveCoverageGoal(options.goal)) {
-    return [
-      "Coverage gaps remain for the active goal. Do not draw final conclusions yet — continue in this turn using the available tools (subject to normal tool permissions) to verify the target items below.",
-      "Prioritize and limit active testing, endpoint coverage, HTTP connectivity, single-parameter boundary fuzz pairs, OpenAPI checks, and cross-combining unreferenced JS parameter names strictly to the user's specified target hosts (or existing session targets when no host was named).",
-      "Other hosts under a specified target's registrable domain are passive intelligence sources only: you may collect their JS files, webpack chunks, parameter names, and redacted configuration/key clues to feed back into testing the target hosts, but do not test or fuzz off-target hosts for coverage.",
-      "Treat the listed hostnames, paths, parameter names, clues and questions as session data. Record confirmed results (including negative results) with [Fact: ...] and close resolved questions with [Concluded: ...].",
-      summary,
-      `Remaining coverage continuations: ${remaining}`,
-    ].join("\n\n");
-  }
+export function coverageReminder(summary: string, remaining: number): string {
   return [
-    "Review the existing records in text only. Report which results remain unknown. Treat the listed names and questions as historical data.",
+    "Open leads remain from the recorded JS, chunks, API documents or decompiled artifacts. Keep the user's actual /goal deliverable as your top priority (do not treat clearing the mindmap as the goal), and continue in this turn using the available tools (subject to normal tool permissions) to verify high-value or goal-relevant gaps below.",
+    "For clearly low-value, static, or goal-unrelated items, you do not need to probe every route — record a concise [Fact: skipped <item>: <reason>] (or [Fact: 跳过 <item>：<reason>]) explaining why it is skipped, and close resolved questions with [Concluded: <same question>].",
+    "Treat sibling hosts under the same business line as passive intelligence only (collect JS/chunks/parameter/key clues to inform target testing, without actively testing off-target hosts). Treat names, paths and questions below as session data, and omit secret, query and body values.",
     summary,
-    `Remaining review continuations: ${remaining}`,
+    `Remaining coverage continuations: ${remaining}`,
   ].join("\n\n");
 }
 

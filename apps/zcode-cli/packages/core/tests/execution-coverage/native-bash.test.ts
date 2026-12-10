@@ -227,7 +227,6 @@ describe("native Bash records in execution coverage", () => {
     expect(report).toBeDefined();
     expect(report?.businessLines[0]?.domains[0]).toMatchObject({
       hostname: "goal.example.test",
-      checks: { http: true, openApi: true, parameterBoundary: false },
     });
     expect(report?.businessLines[0]?.domains[0]?.endpoints).toEqual(
       expect.arrayContaining([

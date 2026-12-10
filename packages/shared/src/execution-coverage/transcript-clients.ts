@@ -26,8 +26,8 @@ function request(method: string, address: string): RecordedRequest | undefined {
   if (!/^https?:\/\//i.test(address) || /[\s$\\{}]/.test(address) || !methods.test(method)) return;
   const url = httpUrl(address);
   if (!url) return;
-  const parameters = new Map<string, string>();
-  collectParams(parameters, "query", url.searchParams);
+  const parameters = new Set<string>();
+  collectParams(parameters, url.searchParams);
   return { url, method: method.toUpperCase(), completed: false, parameters };
 }
 
@@ -50,7 +50,7 @@ export function cliRequest(command: string): RecordedRequest | undefined {
     const explicitMethods = options.filter((word) => methods.test(word));
     if (explicitMethods.length > 1) return;
     let method = explicitMethods[0] ?? "GET";
-    const parameters = new Map<string, string>();
+    const parameters = new Set<string>();
     const query = new URLSearchParams();
     for (const arg of options) {
       if (
@@ -65,8 +65,8 @@ export function cliRequest(command: string): RecordedRequest | undefined {
       else {
         if (!explicitMethods.length) method = "POST";
         try {
-          const value = field[2] === ":=" ? (JSON.parse(field[3]!) as unknown) : field[3];
-          parameters.set("body:" + field[1], JSON.stringify(value));
+          if (field[2] === ":=") JSON.parse(field[3]!);
+          parameters.add(field[1]!);
         } catch {
           return;
         }
@@ -75,8 +75,8 @@ export function cliRequest(command: string): RecordedRequest | undefined {
     const result = request(method, url);
     if (result) {
       for (const [name, value] of query) result.url.searchParams.append(name, value);
-      collectParams(result.parameters, "query", result.url.searchParams);
-      for (const [key, value] of parameters) result.parameters.set(key, value);
+      collectParams(result.parameters, result.url.searchParams);
+      for (const key of parameters) result.parameters.add(key);
     }
     return result;
   }
@@ -103,21 +103,10 @@ function pythonOptions(text: string, result: RecordedRequest): boolean {
       if (option[4] === "params") {
         if (pair[5] === "None") continue;
         result.url.searchParams.append(name, textValue);
-      } else if (option[4] === "data") {
-        if (pair[5] !== "None") result.parameters.set("body:" + name, JSON.stringify([textValue]));
-      } else {
-        let jsonValue: string | boolean | number | null = textValue;
-        if (pair[5] === "None") jsonValue = null;
-        else if (pair[5] === "True" || pair[5] === "False") jsonValue = pair[5] === "True";
-        else if (pair[5]) {
-          jsonValue = Number(pair[5]);
-          if (!Number.isFinite(jsonValue)) return false;
-        }
-        result.parameters.set("body:" + name, JSON.stringify(jsonValue));
-      }
+      } else if (option[4] === "json" || pair[5] !== "None") result.parameters.add(name);
     }
   }
-  collectParams(result.parameters, "query", result.url.searchParams);
+  collectParams(result.parameters, result.url.searchParams);
   return true;
 }
 
@@ -319,9 +308,7 @@ function parsePythonPrintMode(
   loopVar?: string,
 ): { numericStatus: boolean; pathStatus: boolean } | undefined {
   const args = printArgs.trim();
-  const statusProp = new RegExp(
-    `^${responseVar}\\.(?:status_code|status|getcode\\(\\))$`,
-  );
+  const statusProp = new RegExp(`^${responseVar}\\.(?:status_code|status|getcode\\(\\))$`);
   if (statusProp.test(args)) return { numericStatus: true, pathStatus: false };
   const bodyProp = new RegExp(`^${responseVar}\\.(?:text|json\\(\\)|read\\(\\))$`);
   if (bodyProp.test(args)) return { numericStatus: false, pathStatus: false };
@@ -347,9 +334,10 @@ function parsePythonInline(script: string): TranscriptVisit[] | undefined {
 
   // 1. 单次直线调用：print(requests.get(...).status_code) 或 r = requests.get(...); print(r.status_code)
   if (rest.length === 1) {
-    const direct = /^print\(\s*([\s\S]+?)\.(status_code|status|getcode\(\)|text|json\(\)|read\(\))\s*\)$/.exec(
-      rest[0]!.trim(),
-    );
+    const direct =
+      /^print\(\s*([\s\S]+?)\.(status_code|status|getcode\(\)|text|json\(\)|read\(\))\s*\)$/.exec(
+        rest[0]!.trim(),
+      );
     if (direct) {
       const req = parsePythonCall(direct[1]!, context);
       if (req) {

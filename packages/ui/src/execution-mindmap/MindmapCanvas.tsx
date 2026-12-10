@@ -55,7 +55,7 @@ function NodeCard({
   const Icon = icons[node.kind];
   const expandable = Boolean(node.children?.length) && node.kind !== "root";
   const disclosure = expandable && !searching;
-  const navigates = !node.domain && expandable;
+  const navigates = !node.domain && !node.artifact && expandable;
   const tone =
     node.kind === "root"
       ? "bg-primary text-primary-foreground"
@@ -79,21 +79,10 @@ function NodeCard({
           <span className="line-clamp-2 break-words text-ui-base font-semibold leading-tight">
             {node.label}
           </span>
-          {node.kind === "domain" && node.domain ? (
-            <span className="mt-0.5 block text-ui-sm leading-tight text-foreground-subtle">
-              <span className="block truncate">{node.endpointSummary}</span>
-              <span className="mt-0.5 flex gap-2 whitespace-nowrap">
-                <span>HTTP {node.domain.checks.http ? "✓" : "✗"}</span>
-                <span>Fuzz {node.domain.checks.parameterBoundary ? "✓" : "✗"}</span>
-                <span>API {node.domain.checks.openApi ? "✓" : "✗"}</span>
-              </span>
+          {node.subtitle && (
+            <span className="mt-0.5 line-clamp-2 text-ui-sm leading-tight text-foreground-subtle">
+              {node.subtitle}
             </span>
-          ) : (
-            node.subtitle && (
-              <span className="mt-0.5 line-clamp-2 text-ui-sm leading-tight text-foreground-subtle">
-                {node.subtitle}
-              </span>
-            )
           )}
         </span>
         {node.count !== undefined && (

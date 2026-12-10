@@ -469,22 +469,11 @@ describe("V4 Execution mind map E2E", () => {
     const intelDetailsText = await intelDetails.getText();
     expect(intelDetailsText).toContain("/runtime-config.js");
     expect(intelDetailsText).toContain("tenant");
-    expect(intelDetailsText).toContain("API_BASE_URL");
-    expect(intelDetailsText).toContain("VITE_API_KEY");
-    expect(intelDetailsText).not.toContain(INTEL_SECRET_VALUE);
+    expect(intelDetailsText).toContain("API_BASE_URL = https://api.example.test/v1");
+    expect(intelDetailsText).toContain(`VITE_API_KEY = ${INTEL_SECRET_VALUE}`);
     expect(await intelDetails.$("table").isExisting()).toBe(false);
-    for (const coverageMarker of [
-      "HTTP ✓",
-      "HTTP ✗",
-      "Fuzz ✓",
-      "Fuzz ✗",
-      "API ✓",
-      "API ✗",
-      "GET /v1/items",
-      "GET /v1/archive",
-    ]) {
-      expect(intelDetailsText).not.toContain(coverageMarker);
-    }
+    expect(intelDetailsText).not.toContain("GET /v1/items");
+    expect(intelDetailsText).not.toContain("GET /v1/archive");
 
     await mindmapCapsule.click();
     await pane.waitForDisplayed({ reverse: true, timeout: 10_000 });

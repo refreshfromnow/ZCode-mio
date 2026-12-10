@@ -7,6 +7,7 @@ import {
   record,
   responseOutcome,
   transcriptCurl,
+  trimPreview,
   type RecordedRequest,
   type TranscriptVisit,
 } from "./requests.js";
@@ -142,7 +143,7 @@ function extractEntries(command: string): Entry[] | undefined {
   return entries;
 }
 
-type Outcome = Pick<RecordedRequest, "status" | "businessSuccess">;
+type Outcome = Pick<RecordedRequest, "status">;
 function response(text: string, visit: TranscriptVisit, combined: boolean): Outcome | undefined {
   const statusLine = /^HTTP\/\d+(?:\.\d+)?\s+[2-5]\d\d\b/i.test(text);
   if (statusLine && (!combined || (visit.headersOnly && isHeadResponse(text))))
@@ -171,7 +172,7 @@ function response(text: string, visit: TranscriptVisit, combined: boolean): Outc
   // 一个响应本身就可能含多行 JSON，行数不能证明有相同数量的请求获得响应。
   if (combined) return;
   const json = decodeOutput(text);
-  if (typeof json === "object" && json !== null) return responseOutcome({ body: json });
+  if (typeof json === "object" && json !== null) return {};
   if (/^(?:<!doctype html\b|<html(?:\s|>))/i.test(text)) return {};
 }
 
@@ -199,13 +200,15 @@ function recordedResponses(entries: Entry[], stdout: string): RecordedRequest[] 
             : text.split(/\n/).filter((line) => line.trim());
       if (chunks.length !== visits.length) return [];
       for (const [index, visit] of visits.entries()) {
-        const outcome = response(chunks[index]!.trim(), visit, visits.length > 1);
+        const chunk = chunks[index]!.trim();
+        const outcome = response(chunk, visit, visits.length > 1);
         if (!outcome) return [];
+        const preview = trimPreview(chunk);
         requests.push({
           ...visit.request,
           ...outcome,
+          ...(preview ? { responsePreview: preview } : {}),
           completed: true,
-          sharedOutput: entries.length > 1,
         });
       }
     }

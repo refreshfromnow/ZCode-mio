@@ -26,15 +26,15 @@ export const recordedApiReview = analyzeExecutionCoverage({
   ],
 });
 
-export const historicalApiReport = analyzeExecutionCoverage(
+export const localInventory = analyzeExecutionCoverage(
   {
-    request: goalObjective,
+    request: "Review the decompiled application",
     toolCalls: [
       {
-        toolCallId: "document-response",
-        toolName: "WebFetch",
-        input: { url: "https://api.example.test/openapi.json" },
-        output: { status: 404 },
+        toolCallId: "read-service",
+        toolName: "Read",
+        input: { file_path: "decoded/Service.java" },
+        output: '@GET("/catalog") List<Item> catalog(@Query("page") int page);',
         status: "completed",
       },
     ],
