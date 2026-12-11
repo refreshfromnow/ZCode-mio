@@ -15,6 +15,7 @@
     "./process-diagnostic": "./src/process-diagnostic.ts",
     "./agent-crash-diagnostic": "./src/agent-crash-diagnostic/index.ts",
     "./execution-coverage": "./src/execution-coverage/index.ts",
+    "./business-modeling": "./src/business-modeling/index.ts",
     "./model-selection": "./src/model-selection.ts",
     "./account-provider-state": "./src/account-provider-state.ts",
     "./model-config": "./src/model-config.ts",

@@ -3725,6 +3725,15 @@ const koKR: Record<string, string> = {
   "settings.modelIoFullRetention": "전체 모델 I/O 보관",
   "settings.modelIoFullRetentionDescription":
     "압축, 크기 제한, 자동 삭제 없이 전체 모델 요청과 응답을 보관합니다.",
+  "settings.executionMindmap": "실행 마인드맵",
+  "settings.executionMindmapDescription":
+    "세션 목표, API 검증 과정, 수집한 단서를 실시간으로 표시하고 /goal 모드에서 검증 누락을 확인합니다. 끄면 마인드맵을 여는 버튼이 숨겨지고, 분석과 /goal 모드의 자동 후속 검증이 중지됩니다.",
+  "settings.executionMindmapSaveError": "실행 마인드맵 설정을 저장할 수 없습니다",
+  "workspace.openBusinessModeling": "비즈니스 모델링",
+  "settings.businessModeling": "비즈니스 모델링",
+  "settings.businessModelingDescription":
+    "대상 사이트의 OpenAPI 문서, 소스 호출 경로, 권한 검사 및 비즈니스 로직을 프로젝트별로 보관합니다. 끄면 사이드바와 입력창 하단 항목이 숨겨지고 모델링 도구가 비활성화됩니다.",
+  "settings.businessModelingSaveError": "비즈니스 모델링 설정을 저장할 수 없습니다",
   "settings.performanceMode": "성능 모드",
   "settings.performanceModeDescription": "렌더링 출력을 단순화하여 성능을 향상합니다.",
   "settings.taskAutoArchive": "오래된 세션 자동 보관",

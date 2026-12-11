@@ -206,9 +206,9 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
         return attachCurrentSessionMetadata(await app.submitPrompt(prompt, options), deps, app);
       }
 
-      if (command.name === "init") {
+      if (command.name === "init" || command.name === "modeling") {
         const app = await deps.getApp();
-        const prompt = command.args ? `/init ${command.args}` : "/init";
+        const prompt = command.args ? `/${command.name} ${command.args}` : `/${command.name}`;
         // TUI 已知 slash command 若没有显式分支，会落到文件末尾的
         // resume 兜底。/init 是普通 prompt command，必须交给 app.submitPrompt
         // 进入 bootstrap resolver，才能和 app --stdio 复用同一套展开逻辑。

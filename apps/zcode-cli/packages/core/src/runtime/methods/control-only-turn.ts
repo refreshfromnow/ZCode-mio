@@ -46,12 +46,13 @@ export async function emitControlOnlyUserTurn(
     inputSource?: SyntheticUserMessageSource;
     workflowLaunch?: WorkflowLaunchMeta;
     intent?: TurnInputIntentMetadata;
+    response?: string;
     /** 落这条 user message（真实或 synthetic）——两条路径的唯一实质差异。 */
     persistMessage: () => Promise<void>;
     /** 会话首次落库后、turnNumber 推进前的可选副作用（标题 sidecar 等）。 */
     afterTurnBoundary?: () => void;
   },
-): Promise<void> {
+) {
   const { messageId, traceContext } = options;
   // /goal 入口可能早于首次 turn 写入 runtime history；如果先 addUser，
   // 后续 lazy context init 会重建 messageHistory 并冲掉这条真实用户 query。
@@ -73,44 +74,41 @@ export async function emitControlOnlyUserTurn(
     turnId,
     attributes: { turnNumber: this.turnNumber },
   });
-  await this.appendEvent(
-    this.createEvent(
-      SessionEventType.TurnStarted,
-      {
-        turnNumber: this.turnNumber,
-        input: options.turnInput,
-        messageId,
-        ...(options.inputId ? { inputId: options.inputId } : {}),
-        // 可见 query 需要独立 turn 才能实时展示，但它本身不执行 Agent。缺少该状态
-        // 时 modelChange marker 会让 UI 把 0ms 控制轮误显示成「已工作 1 秒」并短暂覆盖
-        // session running/activeWorks。
-        executionKind: "controlOnly",
-        ...(options.inputSource ? { inputSource: options.inputSource } : {}),
-        ...(options.workflowLaunch ? { workflowLaunch: options.workflowLaunch } : {}),
-        ...(options.intent ? { intent: options.intent } : {}),
-      },
-      turnTraceContext,
-    ),
+  const started = this.createEvent(
+    SessionEventType.TurnStarted,
+    {
+      turnNumber: this.turnNumber,
+      input: options.turnInput,
+      messageId,
+      ...(options.inputId ? { inputId: options.inputId } : {}),
+      // 可见 query 需要独立 turn 才能实时展示，但它本身不执行 Agent。缺少该状态
+      // 时 modelChange marker 会让 UI 把 0ms 控制轮误显示成「已工作 1 秒」并短暂覆盖
+      // session running/activeWorks。
+      executionKind: "controlOnly",
+      ...(options.inputSource ? { inputSource: options.inputSource } : {}),
+      ...(options.workflowLaunch ? { workflowLaunch: options.workflowLaunch } : {}),
+      ...(options.intent ? { intent: options.intent } : {}),
+    },
     turnTraceContext,
   );
-  await this.appendEvent(
-    this.createEvent(
-      SessionEventType.TurnComplete,
-      {
-        response: "",
-        tokenCount: 0,
-        toolCallCount: 0,
-        duration: 0,
-        resultType: "success",
-        ...(options.inputId ? { inputId: options.inputId } : {}),
-      },
-      turnTraceContext,
-    ),
+  await this.appendEvent(started, turnTraceContext);
+  const complete = this.createEvent(
+    SessionEventType.TurnComplete,
+    {
+      response: options.response ?? "",
+      tokenCount: 0,
+      toolCallCount: 0,
+      duration: 0,
+      resultType: "success",
+      ...(options.inputId ? { inputId: options.inputId } : {}),
+    },
     turnTraceContext,
   );
+  await this.appendEvent(complete, turnTraceContext);
   options.afterTurnBoundary?.();
   this.turnNumber += 1;
   this.messageHistory.setCacheMiss();
+  return { turnId, events: [started, complete] };
 }
 
 /**

@@ -30,6 +30,7 @@ import type { ResumeSessionOptions, ResumeSessionResult } from "../types.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { resetProjectMemoryRecall } from "../helpers/project-memory-recall.js";
 import { restoreDynamicWorkflowActivationOnResume } from "./dynamic-workflow-activation.js";
+import { restoreBusinessModelingOnResume } from "../business-modeling/index.js";
 import { restoreSessionFeaturesOnResume } from "../session-features/contract.js";
 import { repairPersistedRemoteSessionPaths } from "../helpers/persisted-remote-session-path-repair.js";
 import {
@@ -251,6 +252,7 @@ export async function resumeFromStore(
   // onDemand 会话的工具面随记录恢复（launch.md「On demand: activation」）：entry 在场，或历史里
   // 有过 `/workflow` / 十个工具的调用。要在首轮之前完成，所以放在 resume 里而不是等下一次 turn。
   await restoreDynamicWorkflowActivationOnResume.call(this, messages);
+  await restoreBusinessModelingOnResume(this);
   // 会话能力标签只增不减：entry ∪ 持久化历史，要在首个模型请求之前完成
   // （docs/design/v2/model/session-features-header.md「继承与恢复」）。
   await restoreSessionFeaturesOnResume.call(this, messages, traceContext);

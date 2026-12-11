@@ -217,6 +217,8 @@ export function useAppPanels(options: {
   activeTaskId: string | null;
   /** 草稿态与正式任务共用稳定 id，作为侧栏对话隔离边界。 */
   sidePaneOwnerId: string | null;
+  /** null 表示正在读取全局设置，旧标签等待设置结果后再处理。 */
+  executionMindmapEnabled: boolean | null;
   isDesktop?: boolean;
   /**
    * 展示语义：视图当前是否呈现给用户（设置页覆盖时为 false）。
@@ -249,6 +251,7 @@ export function useAppPanels(options: {
     workspaceRemoteSessionId,
     activeTaskId,
     sidePaneOwnerId,
+    executionMindmapEnabled,
     isDesktop,
     supportsEmbeddedBrowser: explicitSupportsEmbeddedBrowser,
     defaultWhiteboardNamePrefix,
@@ -602,6 +605,17 @@ export function useAppPanels(options: {
     pluginUiTarget.sessionId,
     pluginUiWorkspaceKey,
   ]);
+
+  useEffect(() => {
+    if (executionMindmapEnabled !== false) return;
+    const closingIds = sidePaneState?.tabs
+      .filter((tab) => tab.type === "execution-mindmap")
+      .map((tab) => tab.id);
+    if (!closingIds?.length) return;
+    commitSidePaneState((current) =>
+      closeSidePaneTabs(current, closingIds, currentSidePaneScope()),
+    );
+  }, [commitSidePaneState, currentSidePaneScope, executionMindmapEnabled, sidePaneState]);
 
   const pendingFileManagerTarget = useOptionalTabStore((state) => state.pendingFileManagerTarget);
   const requestFileManager = useOptionalTabStore((state) => state.requestFileManager);
@@ -2035,7 +2049,7 @@ export function useAppPanels(options: {
   );
 
   const handleOpenExecutionMindmap = useCallback(() => {
-    if (!activeTaskId) return;
+    if (!activeTaskId || executionMindmapEnabled !== true) return;
     const pane = latestSidePaneMemoryRef.current;
     const active = getActiveSidePaneTab(pane.sidePaneState);
     if (
@@ -2051,6 +2065,7 @@ export function useAppPanels(options: {
   }, [
     activeTaskId,
     commitOpenedSidePaneState,
+    executionMindmapEnabled,
     handleCloseSidePaneTab,
     revealSidePaneForCurrentOwner,
   ]);
@@ -2076,6 +2091,7 @@ export function useAppPanels(options: {
       const item = allRecentClosedSidePaneTabs.find((entry) => entry.tab.id === tabId);
       if (
         !item ||
+        (item.tab.type === "execution-mindmap" && executionMindmapEnabled !== true) ||
         !isSidePaneTabVisibleInScope(item.tab, currentSidePaneScope()) ||
         (isOfficeMode && (item.tab.type === "terminal" || item.tab.type === "git"))
       )
@@ -2110,6 +2126,7 @@ export function useAppPanels(options: {
       allRecentClosedSidePaneTabs,
       currentSidePaneScope,
       commitSidePaneState,
+      executionMindmapEnabled,
       revealSidePaneForCurrentOwner,
       workspaceAbsPath,
     ],
@@ -2132,13 +2149,20 @@ export function useAppPanels(options: {
     () =>
       allRecentClosedSidePaneTabs.filter(
         (item) =>
+          (executionMindmapEnabled === true || item.tab.type !== "execution-mindmap") &&
           isSidePaneTabVisibleInScope(item.tab, {
             workspaceKey: activeWorkspaceKey,
             ownerTaskId: sidePaneOwnerId,
           }) &&
           (!isOfficeMode || (item.tab.type !== "terminal" && item.tab.type !== "git")),
       ),
-    [activeWorkspaceKey, sidePaneOwnerId, allRecentClosedSidePaneTabs, isOfficeMode],
+    [
+      activeWorkspaceKey,
+      sidePaneOwnerId,
+      allRecentClosedSidePaneTabs,
+      executionMindmapEnabled,
+      isOfficeMode,
+    ],
   );
 
   return {

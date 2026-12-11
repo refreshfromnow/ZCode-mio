@@ -10,6 +10,7 @@ import type {
   ZCodeTaskChangeSummary,
 } from "@zcode/shared";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
+import type { BusinessModelingCapsuleBinding } from "@/business-modeling/contract.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPreviewCards.js";
 import type { OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
@@ -69,6 +70,7 @@ export interface V4ChatPaneProps {
   onOpenSubagentDirectory?: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
   onOpenExecutionMindmap?: () => void;
   executionMindmapOpen?: boolean;
+  businessModeling?: BusinessModelingCapsuleBinding;
   onSyncSubagentSessionTabs?: (request: SyncSubagentSessionTabsRequest) => void;
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
   onOpenWorkflowRun?: (request: OpenScopedWorkflowRunSideTabRequest) => void;
@@ -119,6 +121,7 @@ export function V4ChatPane({
   onOpenSubagentDirectory,
   onOpenExecutionMindmap,
   executionMindmapOpen,
+  businessModeling,
   onSyncSubagentSessionTabs,
   onOpenPlanDetail,
   onOpenWorkflowRun,
@@ -185,6 +188,7 @@ export function V4ChatPane({
         onOpenSubagentDirectory={onOpenSubagentDirectory}
         onOpenExecutionMindmap={onOpenExecutionMindmap}
         executionMindmapOpen={executionMindmapOpen}
+        businessModeling={businessModeling}
         onSyncSubagentSessionTabs={onSyncSubagentSessionTabs}
         onOpenPlanDetail={onOpenPlanDetail}
         onOpenWorkflowRun={onOpenWorkflowRun}

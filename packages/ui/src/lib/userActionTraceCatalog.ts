@@ -78,6 +78,8 @@ export const SETTINGS_USER_ACTION_FEATURES = {
     "change_interaction_behavior",
     "toggle_ask_user_auto_resolution",
     "toggle_model_io_retention",
+    "toggle_execution_mindmap",
+    "toggle_business_modeling",
     "toggle_show_reasoning",
     "toggle_show_todos",
     "toggle_total_tokens_reminder",

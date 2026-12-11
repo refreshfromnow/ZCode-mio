@@ -97,6 +97,13 @@ import type {
 } from "./methods/background.js";
 import { initializeRuntimeTooling } from "./helpers/runtime-tools.js";
 import {
+  createSessionBusinessModelingPorts,
+  executeBusinessModelingEndCommand,
+  inactiveBusinessModelingState,
+  type SessionBusinessModeling,
+} from "./business-modeling/index.js";
+import { refreshBranchAwareBuiltInTools } from "./methods/embedded-search-branch.js";
+import {
   createTotalTokensBudgetState,
   type TotalTokensBudgetState,
 } from "./helpers/total-tokens-budget.js";
@@ -167,6 +174,60 @@ const MCP_CHILD_SERVER_WAIT_MS = 30_000;
 
 // oxlint-disable typescript-eslint/no-unsafe-declaration-merging
 export class AgentRuntime {
+  private readonly businessModeling?: SessionBusinessModeling;
+
+  get businessModelingWriteToolsActive(): boolean {
+    return this.businessModeling?.writeToolsActive === true;
+  }
+
+  get businessModelingRunId(): string | null {
+    return this.businessModeling?.runId ?? null;
+  }
+
+  get businessModelingScopeHint(): string | undefined {
+    return this.businessModeling?.currentScopeHint;
+  }
+
+  setBusinessModelingEnabled(enabled: boolean): void {
+    this.businessModeling?.setEnabled(enabled);
+  }
+
+  prepareBusinessModeling(options?: { scopeHint?: string }): string {
+    if (!this.businessModeling) throw new Error("业务建模存储不可用。");
+    return this.businessModeling.prepareBusinessModeling(options).briefing;
+  }
+
+  async startBusinessModeling(options?: { scopeHint?: string }) {
+    if (!this.businessModeling) throw new Error("业务建模存储不可用。");
+    return await this.businessModeling.armBusinessModeling(options);
+  }
+
+  async endBusinessModeling(note?: string) {
+    return await this.businessModeling?.disarmBusinessModeling("manual", note) ?? {
+      ended: false, state: inactiveBusinessModelingState(),
+    };
+  }
+
+  getBusinessModelingState() {
+    return this.businessModeling?.getState() ?? inactiveBusinessModelingState();
+  }
+
+  getBusinessModelingChildBindings() {
+    return this.businessModeling?.childBindings();
+  }
+
+  async handleExternalBusinessModelClosed(recordId: string): Promise<void> {
+    await this.businessModeling?.handleExternalClosed(recordId);
+  }
+
+  runBusinessModelingEndCommand(input: string, options: Parameters<typeof executeBusinessModelingEndCommand>[2]) {
+    return executeBusinessModelingEndCommand(this as unknown as AgentRuntimeInternal, input, options);
+  }
+
+  setExecutionCoverageEnabled(enabled: boolean): void {
+    this.config.executionCoverage = { ...this.config.executionCoverage, enabled };
+  }
+
   controlOffPeakExecution(
     input: import("@zcode/shared").OffPeakControlParams,
   ): Promise<import("@zcode/shared").OffPeakControlResult> {
@@ -397,6 +458,7 @@ export class AgentRuntime {
     this.modelCatalogPort = deps.modelCatalogPort;
     this.registry = deps.toolRegistry ?? createToolRegistry();
     this.workspaceRoot = this.workingDirectory;
+    this.businessModeling = createSessionBusinessModelingPorts(runtime, deps, () => refreshBranchAwareBuiltInTools(runtime));
     // 必须先于工具装配：registerRuntimeBuiltInTools 的灰度门读的就是这个状态。
     this.dynamicWorkflowToolsActivated = resolveInitialDynamicWorkflowToolsActivated(this.config);
     const tooling = initializeRuntimeTooling(runtime, deps, sessionId);

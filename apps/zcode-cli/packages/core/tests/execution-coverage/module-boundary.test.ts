@@ -25,16 +25,17 @@ describe("execution coverage architecture boundaries", () => {
     expect(shared.requires).toEqual([]);
   });
 
-  it("registers the CLI runtime and tests under the CLI module with its three dependencies", () => {
+  it("registers the CLI runtime, protocol preference handler, and tests in the CLI module", () => {
     const cli = moduleById("cli-execution-coverage");
     expect(cli.roots).toEqual(
       expect.arrayContaining([
         "apps/zcode-cli/packages/core/src/runtime/execution-coverage",
         "apps/zcode-cli/packages/core/tests/execution-coverage",
+        "apps/zcode-cli/packages/bootstrap/src/zcode-protocol/execution-mindmap-preferences.ts",
       ]),
     );
     expect(cli.requires?.slice().sort()).toEqual(
-      ["execution-coverage", "provider-tool-rounds", "zcode-cli"].sort(),
+      ["execution-coverage", "provider-tool-rounds", "shared", "zcode-cli"],
     );
   });
 });

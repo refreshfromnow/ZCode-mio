@@ -1,5 +1,11 @@
 # Tool Change Chain Spec
 
+## 业务建模工具
+
+`api_model_read` 按工作区读取记录，支持按站点或当前会话过滤并分页。`api_model_submit`、`source_model_submit` 和 `api_model_done` 由主会话在建模回合启动时注册，排队期间维持当前工具列表。初始化、分支刷新和会话恢复使用同一注册条件，成功结束或禁用后立即刷新工具缓存。运行中的建模回合可调用 `api_model_done` 结束，手动结束须等会话空闲。读取没有副作用。写入只修改 ZCode 数据目录中的业务建模库，允许在 Plan 模式中使用，无需额外审批。提交和归档返回记录摘要，详细模型通过分页读取。状态、协议和验证场景见[业务建模](../business-modeling.md)。
+
+模型可从工具的输入 Schema 读取实体、源码映射和五张逻辑表的字段、必填数组及枚举。首次入参校验报告具体字段和中文原因。四个工具均以错误码 400 返回业务校验失败，执行器将原因写入 `error.message` 并用 `<tool_use_error>` 包裹给模型。成功结果为 JSON 字符串。
+
 工具 schema、顺序与描述是固定字节（tools 段字节进入缓存前缀）：`@zcode/contracts` 里的工具 JSON Schema 都由
 `toToolJsonSchema` 生成，规则见下面「工具 JSON Schema 生成」；core 里的会话控制工具与 ReadTopicResource 直接调用
 zod 的 `toJSONSchema`，ReplyToChannel 的输入 schema 是手写的。属性声明顺序不变；ToolSearch 输入 schema 走同一入口。

@@ -313,6 +313,7 @@ export function AnimatedSidePanePanel({
   isWindowsDesktop,
   isMacDesktop,
   isVisible,
+  executionMindmapEnabled,
   sidePaneState,
   recentClosedSidePaneTabs,
   isBrowserOpen,
@@ -403,6 +404,7 @@ export function AnimatedSidePanePanel({
   isWindowsDesktop?: boolean;
   isMacDesktop?: boolean;
   isVisible: boolean;
+  executionMindmapEnabled: boolean;
   sidePaneState: WorkspaceSidePaneState | null;
   recentClosedSidePaneTabs: RecentClosedSidePaneTab[];
   isBrowserOpen: boolean;
@@ -508,8 +510,15 @@ export function AnimatedSidePanePanel({
         ownerTaskId: sidePaneOwnerId,
         pluginUiSessionId: pluginUiTarget.sessionId,
         pluginUiWorkspaceKey,
-      }),
-    [sidePaneOwnerId, tabs, workspaceKey, pluginUiTarget.sessionId, pluginUiWorkspaceKey],
+      }).filter((tab) => executionMindmapEnabled || tab.type !== "execution-mindmap"),
+    [
+      executionMindmapEnabled,
+      sidePaneOwnerId,
+      tabs,
+      workspaceKey,
+      pluginUiTarget.sessionId,
+      pluginUiWorkspaceKey,
+    ],
   );
   // 「当前对话」与标签栏可见性共用 scope 判定；后台对话的 guest 据此由 main 静音。
   const currentTaskTabIds = useMemo(() => new Set(visibleTabs.map((tab) => tab.id)), [visibleTabs]);
@@ -1385,7 +1394,7 @@ export function AnimatedSidePanePanel({
                             boardId={tab.boardId}
                           />
                         ) : tab.type === "execution-mindmap" ? (
-                          isVisible && tab.id === contentActiveTabId && (
+                          executionMindmapEnabled && isVisible && tab.id === contentActiveTabId && (
                             <ExecutionMindmapPane
                               sessionId={tab.sessionId}
                               workspacePath={workspaceAbsPath}

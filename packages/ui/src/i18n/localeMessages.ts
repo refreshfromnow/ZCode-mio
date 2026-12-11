@@ -1,5 +1,12 @@
 import type { Locale } from "@zcode/shared";
 import {
+  businessModelingEnUS,
+  businessModelingJaJP,
+  businessModelingKoKR,
+  businessModelingRuRU,
+  businessModelingZhCN,
+} from "../business-modeling/contract.js";
+import {
   mindmapEnUS,
   mindmapJaJP,
   mindmapKoKR,
@@ -12,13 +19,13 @@ import jaJP from "./locales/ja-JP.js";
 import ruRU from "./locales/ru-RU.js";
 import koKR from "./locales/ko-KR.js";
 
-const englishMessages = { ...enUS, ...mindmapEnUS };
+const englishMessages = { ...enUS, ...mindmapEnUS, ...businessModelingEnUS };
 
 /** IntlProvider 与 ErrorBoundary 共用的文案。日、俄、韩语缺少的条目使用英文。 */
 export const LOCALE_MESSAGES: Record<Locale, Record<string, string>> = {
-  "zh-CN": { ...zhCN, ...mindmapZhCN },
+  "zh-CN": { ...zhCN, ...mindmapZhCN, ...businessModelingZhCN },
   "en-US": englishMessages,
-  "ja-JP": { ...englishMessages, ...jaJP, ...mindmapJaJP },
-  "ru-RU": { ...englishMessages, ...ruRU, ...mindmapRuRU },
-  "ko-KR": { ...englishMessages, ...koKR, ...mindmapKoKR },
+  "ja-JP": { ...englishMessages, ...jaJP, ...mindmapJaJP, ...businessModelingJaJP },
+  "ru-RU": { ...englishMessages, ...ruRU, ...mindmapRuRU, ...businessModelingRuRU },
+  "ko-KR": { ...englishMessages, ...koKR, ...mindmapKoKR, ...businessModelingKoKR },
 };

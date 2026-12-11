@@ -8,6 +8,7 @@ import { useZCodeStore } from "@/store/StoreProvider.js";
 import { getVisibleTaskMetas, useZCodeSessionStore } from "@/store/zcodeSessionStore.js";
 import { useTaskQueryCacheStore } from "@/store/taskQueryCacheStore.js";
 import { useAppPanels } from "@/hooks/useAppPanels.js";
+import { useSettings } from "@/hooks/useSettingService.js";
 import { useGitAutoRefresh } from "@/hooks/useGitAutoRefresh.js";
 import { useGitRepository } from "@/hooks/useGitRepository.js";
 import { useAppKeyboard } from "@/hooks/useAppKeyboard.js";
@@ -70,11 +71,15 @@ import {
 } from "@/app-shell/useWorkspaceTaskNavigation.js";
 import { useTaskSidePaneMemoryBridge } from "@/app-shell/useTaskSidePaneMemoryBridge.js";
 import { resolveAppWorkspaceRpcTarget } from "@/app-shell/workspaceRpcTarget.js";
-import { useWorkspaceServicesResolution } from "@/hooks/useWorkspaceServices.js";
+import {
+  useBaseWorkspaceServices,
+  useWorkspaceServicesResolution,
+} from "@/hooks/useWorkspaceServices.js";
 import { useWorkspaceTerminalTaskNotifications } from "@/hooks/useTaskNotifications.js";
 import { useMarketingTaskCompletionRefresh } from "@/components/marketing-touch/useMarketingTaskCompletionRefresh.js";
 import { useOffPeakTaskNotifications } from "@/hooks/useOffPeakTaskNotifications.js";
 import type { AppProps, WorkspaceMainView } from "@/app-shell/types.js";
+import type { OpenBusinessModels } from "@/business-modeling/contract.js";
 import type {
   ChatSearchResultHighlightRequest,
   ConversationFindMatchState,
@@ -155,6 +160,12 @@ export function App({
   const { intl, locale, setLocale } = useZCodeIntl();
   const isOfficeMode = useIsOfficeMode();
   const platform = usePlatform();
+  const baseServices = useBaseWorkspaceServices();
+  const { settings } = useSettings({ services: baseServices });
+  const executionMindmapEnabled =
+    settings === null ? null : settings.executionMindmapEnabled !== false;
+  const businessModelingEnabled =
+    settings === null ? null : settings.businessModelingEnabled !== false;
   // 命令中心「重新加载扩展」：只有桌面本机 Host 提供扩展门面时才出现。
   const reloadExtensions = useReloadExtensions();
   // 进程内存本地诊断日志：每窗口一个 60s 采样器，
@@ -285,6 +296,7 @@ export function App({
     workspaceRemoteSessionId,
     activeTaskId,
     sidePaneOwnerId,
+    executionMindmapEnabled,
     isDesktop,
     isWorkspaceVisible,
     supportsEmbeddedBrowser,
@@ -902,6 +914,7 @@ export function App({
   );
   useTestActions(testActions);
   const [workspaceMainView, setWorkspaceMainView] = useState<WorkspaceMainView>("chat");
+  const [openBusinessModels, setOpenBusinessModels] = useState<OpenBusinessModels | null>(null);
   const [openAutomationId, setOpenAutomationId] = useState<string | null>(null);
   const [openAutomationTab, setOpenAutomationTab] = useState<NonNullable<
     AutomationsNavigationTarget["automationTab"]
@@ -929,6 +942,19 @@ export function App({
     workspaceMainView,
     onExitSettings: handleNavigateToTaskMain,
   });
+  useEffect(() => {
+    if (workspaceMainView === "business-modeling" && businessModelingEnabled !== true) {
+      setOpenBusinessModels(null);
+      setWorkspaceMainView("chat");
+    }
+  }, [businessModelingEnabled, workspaceMainView]);
+  const handleOpenBusinessModeling = useCallback((request?: OpenBusinessModels) => {
+    if (businessModelingEnabled !== true) return;
+    setOpenBusinessModels(request ?? null);
+    preserveNextSettingsExit();
+    setWorkspaceMainView("business-modeling");
+  }, [businessModelingEnabled, preserveNextSettingsExit]);
+  const handleOpenBusinessModelsConsumed = useCallback(() => setOpenBusinessModels(null), []);
   const handleNavigateToAutomationsMain = useCallback((target: AutomationsNavigationTarget) => {
     setOpenAutomationId(target.automationId ?? null);
     setOpenAutomationTab(target.automationTab ?? null);
@@ -1048,9 +1074,9 @@ export function App({
   const handleSelectNextConversation = useCallback(() => {
     handleSelectAdjacentConversation("next");
   }, [handleSelectAdjacentConversation]);
-  const handlePrimaryNavigationBack =
-    workspaceMainView === "plugin-store" ? handleNavigateToTaskMain : handleTaskNavBack;
-  const canPrimaryNavigationBack = workspaceMainView === "plugin-store" || canTaskNavBack;
+  const returnToChat = workspaceMainView === "plugin-store" || workspaceMainView === "business-modeling";
+  const handlePrimaryNavigationBack = returnToChat ? handleNavigateToTaskMain : handleTaskNavBack;
+  const canPrimaryNavigationBack = returnToChat || canTaskNavBack;
   const shellPanelIds = useMemo(() => ["sidebar", "content"], []);
 
   useAppKeyboard({
@@ -1304,11 +1330,16 @@ export function App({
         >
           <WorkspaceShellLayout
             services={services}
+            executionMindmapEnabled={executionMindmapEnabled === true}
+            businessModelingEnabled={businessModelingEnabled === true}
             workspaceReadOnlyReason={workspaceReadOnlyReason}
             workspaceMainView={workspaceMainView}
             pluginStoreOpenVersion={pluginStoreOpenVersion}
             openAutomationId={openAutomationId}
             openAutomationTab={openAutomationTab}
+            openBusinessModels={openBusinessModels}
+            onOpenBusinessModelsConsumed={handleOpenBusinessModelsConsumed}
+            handleOpenBusinessModeling={handleOpenBusinessModeling}
             openWorkflow={openWorkflow}
             onOpenWorkflowConsumed={handleOpenWorkflowConsumed}
             onOpenSavedWorkflowInHub={handleOpenSavedWorkflowInHub}

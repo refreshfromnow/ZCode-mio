@@ -195,6 +195,18 @@ import {
   zcodeWorkspaceCancelGenerateTextResultSchema,
   zcodeWorkspaceGenerateTextResultSchema,
   zcodeWorkspaceHookTrustGrantResultSchema,
+  zcodeWorkspaceUpdateExecutionMindmapPreferencesResultSchema,
+  zcodeWorkspaceUpdateBusinessModelingPreferencesResultSchema,
+  zcodeSessionStartBusinessModelingResultSchema,
+  zcodeSessionEndBusinessModelingResultSchema,
+  zcodeSessionGetBusinessModelingStateResultSchema,
+  zcodeWorkspaceBusinessModelsListResultSchema,
+  zcodeWorkspaceBusinessModelsGetResultSchema,
+  zcodeWorkspaceBusinessModelsEndResultSchema,
+  zcodeWorkspaceBusinessModelsDeleteResultSchema,
+  zcodeWorkspaceBusinessModelsExportResultSchema,
+  zcodeWorkspaceBusinessModelsChangedSchema,
+  type ZCodeWorkspaceBusinessModelsChanged,
   zcodeWorkspaceUpdateInteractionPreferencesResultSchema,
   zcodeWorkspaceUpdateModelIoPreferencesResultSchema,
   zcodeProviderUpdateAccountConfigResultSchema,
@@ -1502,6 +1514,7 @@ export function createZCodeAgentService(
     client: ZCodeProtocolClient;
   }>();
   const toolExecResourceEmitter = new Emitter<ZCodeToolExecResource>();
+  const businessModelsChangedEmitter = new Emitter<ZCodeWorkspaceBusinessModelsChanged>();
   const mcpResourceSamplesEmitter = new Emitter<ZCodeMcpResourceSample[]>();
   const mcpTelemetryEmitter = new Emitter<ZCodeMcpTelemetryEvent>();
   const pluginOperationProgressEmitters = new Map<
@@ -2135,6 +2148,27 @@ export function createZCodeAgentService(
           // 新 Host 兼容尚未升级的 CLI：只有 method-not-found 可降级，其他同步失败仍需上抛。
           if (!isProtocolMethodNotFoundError(error)) throw error;
         }
+        try {
+          await params.client.request(
+            zcodeProtocolMethods.workspaceUpdateExecutionMindmapPreferences,
+            {
+              workspace: buildWorkspaceRef(params.workspace),
+              preferences: { enabled: params.preferences.executionMindmapEnabled !== false },
+            },
+            zcodeWorkspaceUpdateExecutionMindmapPreferencesResultSchema,
+          );
+        } catch (error) {
+          if (!isProtocolMethodNotFoundError(error)) throw error;
+        }
+        try {
+          await params.client.request(
+            zcodeProtocolMethods.workspaceUpdateBusinessModelingPreferences,
+            { workspace: buildWorkspaceRef(params.workspace), preferences: { enabled: params.preferences.businessModelingEnabled !== false } },
+            zcodeWorkspaceUpdateBusinessModelingPreferencesResultSchema,
+          );
+        } catch (error) {
+          if (!isProtocolMethodNotFoundError(error)) throw error;
+        }
       });
     interactionPreferenceSyncByClient.set(params.client, current);
     void current.then(
@@ -2663,6 +2697,14 @@ export function createZCodeAgentService(
         } | null;
         if (!routed && (data?.sessionId || data?.taskId || data?.topic || data?.workspace)) return;
         const workspace = routed ?? initialWorkspace;
+        if (message.method === zcodeProtocolNotifications.workspaceBusinessModelsChanged) {
+          const parsed = zcodeWorkspaceBusinessModelsChangedSchema.safeParse(message.params);
+          if (parsed.success && activeClientsByWorkspaceKey.get(resolveWorkspaceKey(workspace))?.client === client &&
+              resolveWorkspaceKey(parsed.data.workspace) === resolveWorkspaceKey(workspace)) {
+            businessModelsChangedEmitter.fire(parsed.data);
+          }
+          return;
+        }
         if (message.method === zcodeProtocolMethods.sessionLifecycleChanged) {
           if (activeClientsByWorkspaceKey.get(resolveWorkspaceKey(workspace))?.client !== client)
             return;
@@ -3153,6 +3195,8 @@ export function createZCodeAgentService(
                     askUserQuestionAutoResolutionEnabled: true,
                     nativeSearchEnhancementsEnabled: true,
                     memoryEnabled: false,
+                    executionMindmapEnabled: true,
+                    businessModelingEnabled: true,
                   },
                 );
                 if (
@@ -4404,6 +4448,7 @@ export function createZCodeAgentService(
     processResourceSampleEmitter.dispose();
     mcpTelemetryEmitter.dispose();
     toolExecResourceEmitter.dispose();
+    businessModelsChangedEmitter.dispose();
     mcpResourceSamplesEmitter.dispose();
     pluginStartupDegradedEmitter.dispose();
     for (const emitter of pluginOperationProgressEmitters.values()) {
@@ -4726,6 +4771,8 @@ export function createZCodeAgentService(
         ...preferences,
         modelIoFullRetentionEnabled: preferences.modelIoFullRetentionEnabled === true,
         pluginAutoRecommendationEnabled: preferences.pluginAutoRecommendationEnabled === true,
+        executionMindmapEnabled: preferences.executionMindmapEnabled !== false,
+        businessModelingEnabled: preferences.businessModelingEnabled !== false,
       };
       latestAppRuntimePreferences = normalizedPreferences;
       const activeClients = [...activeClientsByWorkspaceKey.values()];
@@ -4738,6 +4785,64 @@ export function createZCodeAgentService(
           }),
         ),
       );
+    },
+
+    async startBusinessModeling(params) {
+      const client = await getClient(params);
+      return client.request(zcodeProtocolMethods.sessionStartBusinessModeling,
+        { workspace: buildWorkspaceRef(params), sessionId: params.sessionId, scopeHint: params.scopeHint },
+        zcodeSessionStartBusinessModelingResultSchema);
+    },
+
+    async endBusinessModeling(params) {
+      const client = await getReadOnlyClient(params);
+      return client.request(zcodeProtocolMethods.sessionEndBusinessModeling,
+        { workspace: buildWorkspaceRef(params), sessionId: params.sessionId, note: params.note },
+        zcodeSessionEndBusinessModelingResultSchema);
+    },
+
+    async getBusinessModelingState(params) {
+      const client = await getReadOnlyClient(params);
+      return client.request(zcodeProtocolMethods.sessionGetBusinessModelingState,
+        { workspace: buildWorkspaceRef(params), sessionId: params.sessionId }, zcodeSessionGetBusinessModelingStateResultSchema);
+    },
+
+    async listBusinessModels(params) {
+      const client = await getReadOnlyClient(params);
+      const result = await client.request(zcodeProtocolMethods.workspaceBusinessModelsList,
+        { workspace: buildWorkspaceRef(params), filters: params.filters }, zcodeWorkspaceBusinessModelsListResultSchema);
+      return result.items;
+    },
+
+    async getBusinessModel(params) {
+      const client = await getReadOnlyClient(params);
+      return client.request(zcodeProtocolMethods.workspaceBusinessModelsGet,
+        { workspace: buildWorkspaceRef(params), id: params.id }, zcodeWorkspaceBusinessModelsGetResultSchema);
+    },
+
+    async endBusinessModel(params) {
+      const client = await getReadOnlyClient(params);
+      return client.request(zcodeProtocolMethods.workspaceBusinessModelsEnd,
+        { workspace: buildWorkspaceRef(params), id: params.id, note: params.note }, zcodeWorkspaceBusinessModelsEndResultSchema);
+    },
+
+    async deleteBusinessModel(params) {
+      const client = await getReadOnlyClient(params);
+      return client.request(zcodeProtocolMethods.workspaceBusinessModelsDelete,
+        { workspace: buildWorkspaceRef(params), id: params.id }, zcodeWorkspaceBusinessModelsDeleteResultSchema);
+    },
+
+    async exportBusinessModel(params) {
+      const client = await getReadOnlyClient(params);
+      return client.request(zcodeProtocolMethods.workspaceBusinessModelsExport,
+        { workspace: buildWorkspaceRef(params), id: params.id, format: params.format }, zcodeWorkspaceBusinessModelsExportResultSchema);
+    },
+
+    onDynamicBusinessModelsChanged(params) {
+      const key = resolveWorkspaceKey(params);
+      return (listener) => businessModelsChangedEmitter.event((event) => {
+        if (resolveWorkspaceKey(event.workspace) === key) listener(event);
+      });
     },
 
     async getWorkspaceRuntimeIdentity(params: ZCodeAgentWorkspaceTarget) {

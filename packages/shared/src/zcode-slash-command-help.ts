@@ -140,6 +140,13 @@ export const BUILTIN_ZCODE_SLASH_COMMAND_HELP_ENTRIES: readonly BuiltinZCodeSlas
     usage: "/model [list|provider/model]",
   },
   {
+    details: ["Start business modeling in this session with an optional target site or source scope.",
+      "Use end to close the modeling run. Model selection uses /model."],
+    name: "modeling",
+    summary: "Start or end business modeling for this session.",
+    usage: "/modeling [end|<target-or-source>]",
+  },
+  {
     aliases: ["clear"],
     details: ["Starts a fresh root session and resets the TUI session projection."],
     name: "new",

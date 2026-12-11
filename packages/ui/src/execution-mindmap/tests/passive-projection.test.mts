@@ -4,6 +4,11 @@ import {
   conversationRowSchema,
   type ConversationRow,
 } from "@zcode/shared/zcode-protocol-v4";
+import enUSAppMessages from "@/i18n/locales/en-US.js";
+import jaJPAppMessages from "@/i18n/locales/ja-JP.js";
+import koKRAppMessages from "@/i18n/locales/ko-KR.js";
+import ruRUAppMessages from "@/i18n/locales/ru-RU.js";
+import zhCNAppMessages from "@/i18n/locales/zh-CN.js";
 import type { MindmapProjection } from "../contract.js";
 import { coverageFromProjection } from "../projection.js";
 import { buildMindmap, type MapNode } from "../tree.js";
@@ -158,6 +163,21 @@ describe("passive projection", () => {
       assert.equal(projection.report.localArtifacts?.length ?? 0, 0);
       assert.deepEqual(projection.report.openIntents, []);
       assert.deepEqual(projection.report.facts, []);
+    }
+  });
+
+  it("translates the global setting in all five locales", () => {
+    for (const messages of [
+      enUSAppMessages,
+      jaJPAppMessages,
+      koKRAppMessages,
+      ruRUAppMessages,
+      zhCNAppMessages,
+    ]) {
+      assert.ok(messages["settings.executionMindmap"]);
+      assert.equal(messages["settings.executionMindmap"], messages["executionMindmap.title"]);
+      assert.ok(messages["settings.executionMindmapDescription"]?.includes("/goal"));
+      assert.ok(messages["settings.executionMindmapSaveError"]);
     }
   });
 

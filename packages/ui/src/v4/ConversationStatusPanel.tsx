@@ -1,4 +1,9 @@
 import { stationLampClass } from "@/components/workflow-timeline/WorkflowTimelineLedge.js";
+import {
+  BusinessModelingCapsuleMenu,
+  formatBusinessModelingProgress,
+  type BusinessModelingCapsuleBinding,
+} from "@/business-modeling/index.js";
 import { FileDisplayIcon, resolveFileDisplayDescriptor } from "@/lib/fileDisplay.js";
 import {
   WorkflowAgentFace,
@@ -25,6 +30,7 @@ import {
 import {
   createLucideIcon,
   ArrowRightIcon,
+  Boxes,
   CheckCircle2Icon,
   ChevronRightIcon,
   CircleCheckBigIcon,
@@ -140,7 +146,7 @@ export function ComposerStatusRow({ children }: { children: ReactNode }) {
       const next = sizes
         .filter(
           (item) =>
-            ["todo", "git", "activity", "mindmap"].includes(item.id) &&
+            ["todo", "git", "activity", "mindmap", "business-modeling"].includes(item.id) &&
             (total > element.clientWidth + 0.5 || item.full > item.max + 0.5),
         )
         .map((item) => item.id);
@@ -261,7 +267,7 @@ export function StatusCapsule({
             : "grid-cols-[auto_minmax(0,1fr)]",
         tone === "warning" && "text-warning",
         tone === "destructive" && "text-destructive",
-        onPress && "aria-pressed:border-border-hover aria-pressed:bg-selected",
+        pressed !== undefined && "aria-pressed:border-border-hover aria-pressed:bg-selected",
       )}
     >
       <span
@@ -366,6 +372,8 @@ export interface ConversationStatusPanelProps {
   onOpenExecutionMindmap?: () => void;
   executionMindmapOpen?: boolean;
   executionMindmapBadge?: number;
+  businessModeling?: BusinessModelingCapsuleBinding;
+  businessModelingIsStreaming?: boolean;
   onOpenWorkflowRun?: (target: ConversationStatusPanelWorkflowRunTarget) => void;
   onOpenWorkflowRunDirectory?: (request: OpenWorkflowRunDirectorySideTabRequest) => void;
 }
@@ -1049,6 +1057,7 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
   const onOpenSubagentSession = closeOnNavigate(props.onOpenSubagentSession);
   const onOpenSubagentDirectory = closeOnNavigate(props.onOpenSubagentDirectory);
   const onOpenWorkflowRunDirectory = closeOnNavigate(props.onOpenWorkflowRunDirectory);
+  const modelingState = props.businessModeling?.modeling.state;
   const workflowRuns = props.workflowRuns ?? EMPTY_WORKFLOW_RUNS;
   // actor.sessionId 是协议中的归属事实；没有关联的旧数据不猜测、不隐藏。
   const workflowChildren = new Set(
@@ -1688,6 +1697,23 @@ function ConversationStatusPanelImpl(props: ConversationStatusPanelProps) {
           onPress={closeOnNavigate(props.onOpenExecutionMindmap)}
           pressed={props.executionMindmapOpen ?? false}
         />
+      )}
+      {props.businessModeling && (
+        <StatusCapsule
+          id="business-modeling"
+          dataAttributes={{ "data-testid": "status-capsule-business-modeling" }}
+          icon={<Boxes className="size-4" aria-hidden="true" />}
+          label={intl.formatMessage({ id: "workspace.openBusinessModeling" })}
+          pressed={modelingState?.active ?? false}
+          secondary={formatBusinessModelingProgress(modelingState, intl.formatMessage)}
+        >
+          <BusinessModelingCapsuleMenu
+            modeling={props.businessModeling.modeling}
+            isStreaming={props.businessModelingIsStreaming === true}
+            onClose={() => capsuleContext?.setOpen(null)}
+            onOpenRecords={closeOnNavigate(props.businessModeling.onOpenRecords)!}
+          />
+        </StatusCapsule>
       )}
     </>
   );

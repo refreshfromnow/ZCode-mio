@@ -148,6 +148,8 @@ export interface ICredentialStore {
 }
 
 export * from "./test-ids-workflow.js";
+export { TID_SETTINGS_EXECUTION_MINDMAP_SWITCH } from "./test-ids.js";
+export { TID_BUSINESS_MODELING_OPEN, TID_SETTINGS_BUSINESS_MODELING_SWITCH } from "./test-ids.js";
 export * from "./channels.js";
 export * from "./storage.js";
 export * from "./oauth.js";

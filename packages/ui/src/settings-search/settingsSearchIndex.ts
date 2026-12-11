@@ -176,6 +176,18 @@ export const SETTINGS_SEARCH_ITEMS = [
     visibility: "all",
   },
   {
+    id: "settings.executionMindmap",
+    section: "agentBehavior",
+    description: "settings.executionMindmapDescription",
+    visibility: "all",
+  },
+  {
+    id: "settings.businessModeling",
+    section: "agentBehavior",
+    description: "settings.businessModelingDescription",
+    visibility: "all",
+  },
+  {
     id: "settings.modelIoFullRetention",
     section: "agentBehavior",
     description: "settings.modelIoFullRetentionDescription",

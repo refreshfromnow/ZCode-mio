@@ -12,7 +12,7 @@ import {
 } from "../input-validation-model-content.js";
 import { validateJsonSchemaValue } from "../json-schema.js";
 import type { ToolInputValidationIssue } from "../tool-input-validation-issues.js";
-import type { ToolEntry } from "../types.js";
+import type { ToolEntry, ToolHandlerFailure } from "../types.js";
 
 const INITIAL_INPUT_VALIDATION_MODEL_CONTENT_KEY = "initialInputValidationModelContent";
 const HOOK_REWRITE_INVALID_NOTE =
@@ -148,6 +148,7 @@ export function validateInitialModelToolInput(
     );
     return createInitialInputValidationError(
       entry,
+      input,
       issues,
       issues.map((issue) => issue.message),
       describeFailure,
@@ -156,6 +157,7 @@ export function validateInitialModelToolInput(
   if (validation.valid) return undefined;
   return createInitialInputValidationError(
     entry,
+    input,
     validation.issues,
     validation.errors,
     describeFailure,
@@ -167,12 +169,18 @@ export function validateInitialModelToolInput(
 // describeFailure 是调用方补充的纠错说明，只在失败时生成，放在包装之内。
 function createInitialInputValidationError(
   entry: ToolEntry,
+  input: unknown,
   issues: readonly ToolInputValidationIssue[],
   errors: string[],
   describeFailure: (() => string) | undefined,
 ): Error {
-  const modelContent = createInitialInputValidationModelContent(entry, issues, describeFailure?.());
-  return createInputValidationError(entry, errors, modelContent);
+  // 嵌套必填字段会在进入 handler 前被拒绝，这里保留工具为该输入提供的字段路径与原因。
+  const failure = entry.describeInvalidInput?.(input);
+  const note = describeFailure?.();
+  const modelContent = failure
+    ? `<tool_use_error>${failure.message}${note ?? ""}</tool_use_error>`
+    : createInitialInputValidationModelContent(entry, issues, note);
+  return createInputValidationError(entry, errors, modelContent, failure);
 }
 
 export function getInitialInputValidationModelContent(error: Error): string | undefined {
@@ -187,14 +195,16 @@ function createInputValidationError(
   entry: ToolEntry,
   errors: string[],
   modelContent?: string,
+  failure?: ToolHandlerFailure,
 ): Error {
   return createCoreError(
     CoreErrorType.ToolExecutionFailed,
-    "Tool input failed inputSchema validation",
+    failure?.message ?? "Tool input failed inputSchema validation",
     {
       context: {
         errors: errors.slice(0, 20),
         toolName: entry.metadata.name,
+        ...(failure ? { code: failure.errorCode, toolHandlerFailure: failure } : {}),
         ...(modelContent === undefined
           ? {}
           : { [INITIAL_INPUT_VALIDATION_MODEL_CONTENT_KEY]: modelContent }),

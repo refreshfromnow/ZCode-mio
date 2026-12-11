@@ -166,9 +166,13 @@ export async function readExecutionCoverage(
   traceContext: TraceContext,
   sessionGoal?: SessionGoal | null,
 ): Promise<ExecutionCoverage | undefined> {
+  const coverageEnabled = () => runtime.config.executionCoverage?.enabled !== false;
+  if (!coverageEnabled()) return undefined;
+
   const goal = sessionGoal === undefined && !executionCoverageTargets(request).length
     ? await runtime.readSessionTargetForContext?.(traceContext)
     : sessionGoal;
+  if (!coverageEnabled()) return undefined;
   const goalObjective = goal && isExecutionCoverageGoal(goal.objective) ? goal.objective : undefined;
   if (!goalObjective && !isExecutionCoverageRequest(request)) return;
   let transcript: Transcript | undefined;
@@ -179,6 +183,7 @@ export async function readExecutionCoverage(
         store.messages({ sessionID: runtime.sessionId }),
         store.getSession(runtime.sessionId),
       ]);
+      if (!coverageEnabled()) return undefined;
       const revert = session?.revert;
       transcript = durableTranscript(
         selectActiveConversationBranch(history, {
@@ -197,8 +202,9 @@ export async function readExecutionCoverage(
       });
     }
   }
-  transcript ??= liveTranscript(runtime.messageHistory.borrowReadOnlyRuntimeEntries());
   const todos = store ? await runtime.readSessionTodosForContext(traceContext) : undefined;
+  if (!coverageEnabled()) return undefined;
+  transcript ??= liveTranscript(runtime.messageHistory.borrowReadOnlyRuntimeEntries());
   return analyzeExecutionCoverage(
     {
       request,

@@ -160,7 +160,9 @@ export function useSettings(options: { cacheKey?: string; services?: IServiceAcc
       if (
         typeof patch.askUserQuestionAutoResolutionEnabled === "boolean" ||
         typeof patch.modelIoFullRetentionEnabled === "boolean" ||
-        typeof patch.pluginAutoRecommendationEnabled === "boolean"
+        typeof patch.pluginAutoRecommendationEnabled === "boolean" ||
+        typeof patch.executionMindmapEnabled === "boolean" ||
+        typeof patch.businessModelingEnabled === "boolean"
       ) {
         const currentSettings = getSettingsSnapshot(cacheKey).settings;
         const preferences = {
@@ -173,6 +175,10 @@ export function useSettings(options: { cacheKey?: string; services?: IServiceAcc
           modelIoFullRetentionEnabled:
             patch.modelIoFullRetentionEnabled ??
             currentSettings?.modelIoFullRetentionEnabled === true,
+          executionMindmapEnabled:
+            patch.executionMindmapEnabled ?? currentSettings?.executionMindmapEnabled !== false,
+          businessModelingEnabled:
+            patch.businessModelingEnabled ?? currentSettings?.businessModelingEnabled !== false,
         };
         const syncResults = await Promise.allSettled([
           zcodeAgentService.syncAppRuntimePreferences(preferences),

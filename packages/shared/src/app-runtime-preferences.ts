@@ -16,6 +16,8 @@ export const appRuntimePreferencesChangedBroadcastPayloadSchema = z
     askUserQuestionAutoResolutionEnabled: z.boolean(),
     modelIoFullRetentionEnabled: z.boolean().default(false),
     pluginAutoRecommendationEnabled: z.boolean().default(false),
+    executionMindmapEnabled: z.boolean().default(true),
+    businessModelingEnabled: z.boolean().default(true),
   })
   .strict();
 

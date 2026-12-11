@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { BUILTIN_MODELING_COMMAND_NAME, resolveBuiltinModelingCommand, type BuiltinModelingCommand } from "./builtin-modeling-command.js";
 import {
   BUILTIN_WORKFLOW_COMMAND_NAME,
   expandBuiltinWorkflowCommandPrompt,
@@ -18,11 +19,12 @@ export interface ResolveZCodeBuiltinPromptCommandOptions {
   workingDirectory?: string;
 }
 
-export interface ResolvedZCodeBuiltinPromptCommand {
+export type ResolvedZCodeBuiltinPromptCommand = {
   /** 命中的内置命令名（`init` / `workflow`），调用方据此挂命令特有的副作用（如 onDemand 激活）。 */
   name: string;
   prompt: string;
-}
+  modeling?: never;
+} | { name: typeof BUILTIN_MODELING_COMMAND_NAME; modeling: BuiltinModelingCommand; prompt?: never };
 
 export function resolveZCodeBuiltinPromptCommand(
   input: string,
@@ -35,6 +37,8 @@ export function resolveZCodeBuiltinPromptCommandInvocation(
   input: string,
   options: ResolveZCodeBuiltinPromptCommandOptions = {},
 ): ResolvedZCodeBuiltinPromptCommand | undefined {
+  const modeling = resolveBuiltinModelingCommand(input);
+  if (modeling) return { name: BUILTIN_MODELING_COMMAND_NAME, modeling };
   const invocation = parseBuiltinPromptCommandInvocation(input);
   if (!invocation) {
     return undefined;

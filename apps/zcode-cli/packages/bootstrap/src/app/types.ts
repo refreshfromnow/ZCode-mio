@@ -4,6 +4,8 @@ import type { OfficialPluginPreparation } from "./bundled-plugins.js";
 import type { OfficialCommandSessionObserver } from "../official-command-endpoint/index.js";
 import type { AiSdkModelAdapter } from "@zcode/adapters/model";
 import type { SessionControlBinding } from "@zcode/core/session-control";
+import type { BusinessModelingStorePort } from "@zcode/core";
+import type { BusinessModelChange, BusinessModelingSessionState } from "@zcode/shared/business-modeling";
 import type {
   AgentTelemetryRuntimeOwner,
   AutomationPort,
@@ -166,6 +168,8 @@ export interface ZCodeAppOptions {
   version?: string;
   traceContext?: TraceContext;
   runtimeConfig?: ZCodeAppRuntimeConfigInput;
+  businessModelingStore?: BusinessModelingStorePort;
+  onBusinessModelChanged?: (change: BusinessModelChange) => void;
   /**
    * stdio 协议模式的 agent 进程由 Electron host 拉起，模型服务需要看到 electron 来源。
    * 普通 CLI 不传，继续使用 cli 默认值。
@@ -769,6 +773,12 @@ export interface ZCodeApp {
     traceId: TraceContext["traceId"];
   }>;
   setModelIoFullRetentionEnabled?(enabled: boolean): void;
+  setExecutionMindmapEnabled?(enabled: boolean): void;
+  setBusinessModelingEnabled?(enabled: boolean): void;
+  startBusinessModeling?(options?: { scopeHint?: string; traceContext?: TraceContext }): Promise<{ state: BusinessModelingSessionState; queued: boolean }>;
+  endBusinessModeling?(note?: string): Promise<{ ended: boolean; recordId?: string; state: BusinessModelingSessionState }>;
+  getBusinessModelingState?(): BusinessModelingSessionState;
+  notifyExternalBusinessModelClosed?(id: string): void | Promise<void>;
   setModel(
     modelId: string | ModelSelection,
     options?: {

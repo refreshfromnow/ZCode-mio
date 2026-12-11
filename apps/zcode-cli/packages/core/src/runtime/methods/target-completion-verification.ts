@@ -135,18 +135,21 @@ async function verifyTargetCompletion(
   // 修复原因：轮次结束后改 output style 等重建不带模型，默认写成 MCS 文案；
   // 不支持 MCS 的模型收到的 Harness 文案与实际送达方式矛盾，前缀缓存也失效。
   rebuildContextPrefix(this, { model });
-  const coverage = await readExecutionCoverage(
-    this,
-    input.target.objective,
-    modelTraceContext,
-    input.target,
-  );
+  const coverage =
+    this.config.executionCoverage?.enabled === false
+      ? undefined
+      : await readExecutionCoverage(
+          this,
+          input.target.objective,
+          modelTraceContext,
+          input.target,
+        );
   const goalPrompt = formatGoalCompletionVerificationPrompt(input.target);
   const prepared = prepareRuntimeProviderRequest(this, {
     entries: withoutTrailingPendingAssistantToolCallEntries(
       this.messageHistory.borrowReadOnlyRuntimeEntries(),
     ),
-    prompt: coverage
+    prompt: coverage && this.config.executionCoverage?.enabled !== false
       ? [
           goalPrompt,
           "Judge completion against the user's actual /goal deliverable — do not treat clearing the execution mindmap as the goal. Check whether high-value, goal-relevant leads from JS, chunks, API documents or decompiled artifacts have either a recorded verification result or a reasoned [Fact: skipped <item>: <reason>] explanation. Report-only goals may identify unknowns.",

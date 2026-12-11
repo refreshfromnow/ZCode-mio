@@ -5,6 +5,7 @@ import { ToolPresentationCapabilitiesProvider } from "@/ToolCallBlocks/presentat
 import { V4_PRIMARY_PANE_ID } from "@/v4/paneLayoutStore.js";
 import { useConfirmDialog } from "@/hooks/useConfirmDialog.js";
 import { useSessionRuntimeRestart } from "@/app-shell/useWorkspaceSessionReload.js";
+import type { BusinessModelingCapsuleBinding } from "@/business-modeling/contract.js";
 import { isRequestVerificationConfigNetworkError } from "@/request-security-edition/errors.js";
 import { useShallow } from "zustand/react/shallow";
 import { remoteHostIdFromWorkspaceIdentity } from "@zcode/shared";
@@ -462,6 +463,7 @@ export interface SessionPaneProps {
   onOpenSubagentDirectory?: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
   onOpenExecutionMindmap?: () => void;
   executionMindmapOpen?: boolean;
+  businessModeling?: BusinessModelingCapsuleBinding;
   onSyncSubagentSessionTabs?: (request: SyncSubagentSessionTabsRequest) => void;
   onOpenSelectionSideChat?: (request: OpenSelectionSideChatRequest) => void;
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
@@ -692,6 +694,7 @@ export function SessionPane({
   onOpenSubagentDirectory,
   onOpenExecutionMindmap,
   executionMindmapOpen,
+  businessModeling,
   onSyncSubagentSessionTabs,
   onOpenSelectionSideChat,
   onOpenPlanDetail,
@@ -6332,6 +6335,8 @@ export function SessionPane({
       pendingSubagentStops={panelPendingSubagentStops}
       onOpenExecutionMindmap={onOpenExecutionMindmap}
       executionMindmapOpen={executionMindmapOpen}
+      businessModeling={!readOnly && !selectionSideChat && !runtimeOffline ? businessModeling : undefined}
+      businessModelingIsStreaming={isRunning}
       onOpenSubagentSession={onOpenSubagentSession ? handleOpenSubagentSession : undefined}
       onOpenSubagentDirectory={
         onOpenSubagentDirectory && !compactForRemoteControl

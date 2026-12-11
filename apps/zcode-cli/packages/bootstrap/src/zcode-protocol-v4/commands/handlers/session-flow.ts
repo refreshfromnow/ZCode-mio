@@ -8,6 +8,7 @@ import type {
   CommandResult,
 } from "@zcode/shared/zcode-protocol-v4";
 import { isHighspeedProviderId } from "@zcode/shared";
+import { resolveBuiltinModelingCommand } from "../../../builtin-modeling-command.js";
 import { createModelExecutionContext } from "../../../session-execution/index.js";
 import { mapAttachmentRefsToTurnAttachments } from "../attachment-refs.js";
 import {
@@ -91,7 +92,9 @@ async function sendText(
       genUiContext: payload.genUiContext,
     });
   const routingMode = host.getInputRoutingMode?.(envelope.sessionId ?? "") ?? null;
-  const forceStartNow = payload.requestedDelivery === "startNow";
+  // 结束建模是会话控制命令，交给 runtime 检查是否空闲，不抢占当前回合。
+  const endsModeling = resolveBuiltinModelingCommand(payload.text)?.kind === "end";
+  const forceStartNow = payload.requestedDelivery === "startNow" && !endsModeling;
   // 队首被 composer 编辑态冻结时 Core 可能完全空闲；不强制入队会 startNow 越过冻结项。
   const queueHeadEditLocked =
     !forceStartNow &&
@@ -108,6 +111,7 @@ async function sendText(
     ? record.app.runtime?.getActiveTurnInfo?.()
     : undefined;
   const highspeedRequiresQueue =
+    !endsModeling &&
     !forceStartNow &&
     highspeedExecution !== undefined &&
     (record.activeAbortController !== undefined ||
@@ -225,7 +229,7 @@ async function sendText(
       throw error;
     }
   }
-  if (!forceStartNow) {
+  if (!forceStartNow && !endsModeling) {
     await applyHeldQueueDisposition(
       host,
       record,

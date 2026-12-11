@@ -1,4 +1,4 @@
-import type { AgentRuntime, TurnAttachment, TurnResult } from "@zcode/core";
+import type { AgentRuntime, ExecuteTurnOptions, TurnAttachment, TurnResult } from "@zcode/core";
 import {
   SessionEventType,
   traceContextToLogContext,
@@ -42,13 +42,18 @@ type InputFacade = Pick<
   | "submitPrompt"
 >;
 
+type ResolvedCommandPrompt =
+  | string
+  | { briefing: string; businessModelingStart: { scopeHint?: string } };
+
 interface CreateInputFacadeDeps {
   cliDefaultSelection?: CliDefaultSelection;
   artifactStore?: ToolArtifactStorePort;
   customCommandPromptResolver?: (
     text: string,
     options?: Pick<SubmitPromptOptions, "abortSignal" | "traceContext">,
-  ) => Promise<string | undefined>;
+  ) => Promise<ResolvedCommandPrompt | undefined>;
+  handleControlPrompt?: (text: string, options?: SubmitPromptOptions) => Promise<TurnResult | undefined>;
   inputHistoryStore?: InputHistoryStorePort;
   logger: Logger;
   prepareUserExecutionBoundary: PrepareUserExecutionBoundary;
@@ -100,6 +105,28 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
     return await materializeInputHistoryEntry(entry, deps.artifactStore);
   };
 
+  const resolveRuntimePrompt = async (
+    text: string,
+    options?: SubmitPromptOptions,
+  ): Promise<{
+    input: string;
+    turnOptions?: Pick<ExecuteTurnOptions, "businessModelingStart" | "displayInput">;
+  }> => {
+    const resolved = await deps.customCommandPromptResolver?.(text, {
+      abortSignal: options?.abortSignal,
+      traceContext: options?.traceContext ?? deps.traceContext,
+    });
+    if (typeof resolved === "object") {
+      return {
+        input: resolved.briefing,
+        turnOptions: { businessModelingStart: resolved.businessModelingStart, displayInput: text },
+      };
+    }
+    return resolved === undefined
+      ? { input: text }
+      : { input: resolved, turnOptions: { displayInput: text } };
+  };
+
   const runPromptTurn = async (
     promptInput: ReturnType<typeof normalizePromptInput>,
     options?: SubmitPromptOptions,
@@ -115,11 +142,7 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
       options?.traceContext ?? deps.traceContext,
       storedAttachments,
     );
-    const resolvedCommandPrompt = await deps.customCommandPromptResolver?.(promptInput.text, {
-      abortSignal: options?.abortSignal,
-      traceContext: options?.traceContext ?? deps.traceContext,
-    });
-    const runtimePromptText = resolvedCommandPrompt ?? promptInput.text;
+    const { input, turnOptions } = await resolveRuntimePrompt(promptInput.text, options);
     const turnAttribution = options?.automationId
       ? { automationId: options.automationId }
       : options?.offPeakTaskId
@@ -128,11 +151,11 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
             ...(options.offPeakRunType ? { offPeakRunType: options.offPeakRunType } : {}),
           }
         : {};
-    return await deps.runtime.executeTurn(runtimePromptText, storedAttachments, {
+    return await deps.runtime.executeTurn(input, storedAttachments, {
       abortSignal: options?.abortSignal,
       browserAmbientContext: options?.browserAmbientContext,
       continueActiveTargetAfterTurn: true,
-      ...(resolvedCommandPrompt !== undefined ? { displayInput: promptInput.text } : {}),
+      ...turnOptions,
       inputId: options?.inputId,
       ...turnAttribution,
       intent: options?.intent,
@@ -147,19 +170,16 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
   const prepareRuntimePrompt = async (
     promptInput: ReturnType<typeof normalizePromptInput>,
     options?: SubmitPromptOptions,
-  ): Promise<{ input: string; storedAttachments?: TurnAttachment[] }> => {
+  ) => {
     const storedAttachments = await externalizePromptAttachments(promptInput.attachments, {
       artifactStore: deps.artifactStore,
       sessionId: deps.sessionId,
       traceContext: options?.traceContext ?? deps.traceContext,
     });
-    const resolvedCommandPrompt = await deps.customCommandPromptResolver?.(promptInput.text, {
-      abortSignal: options?.abortSignal,
-      traceContext: options?.traceContext ?? deps.traceContext,
-    });
+    const resolved = await resolveRuntimePrompt(promptInput.text, options);
     return {
-      input: resolvedCommandPrompt ?? promptInput.text,
-      ...(storedAttachments ? { storedAttachments } : {}),
+      ...resolved,
+      storedAttachments,
     };
   };
 
@@ -216,13 +236,19 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         // resume review 属于本次 prompt 生命周期，订阅覆盖 prepare boundary；Core admission
         // 在同一个 session runtime 内完成 start/queue，不在这里读取 activeTurn 做分叉。
         await preparePromptBoundary(options);
+        const control = await deps.handleControlPrompt?.(promptInput.text, options);
+        if (control) {
+          await recordAcceptedInputHistory(promptInput.text, "slash_command", options?.traceContext ?? deps.traceContext);
+          unsubscribe?.();
+          return { kind: "started_turn", turnId: control.turnId, completion: Promise.resolve(control) };
+        }
         options = deps.cliDefaultSelection?.prepareInput(options) ?? options;
         const prepared = await prepareRuntimePrompt(promptInput, options);
         const result = await deps.runtime.admitPrompt(prepared.input, prepared.storedAttachments, {
           ...options,
           delivery,
           traceContext: options?.traceContext ?? deps.traceContext,
-          ...(prepared.input !== promptInput.text ? { displayInput: promptInput.text } : {}),
+          ...prepared.turnOptions,
         });
         if (result.kind === "started") {
           await recordAcceptedInputHistory(
@@ -393,6 +419,11 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
         : undefined;
       try {
         await preparePromptBoundary(options);
+        const control = await deps.handleControlPrompt?.(promptInput.text, options);
+        if (control) {
+          await recordAcceptedInputHistory(promptInput.text, "slash_command", options?.traceContext ?? deps.traceContext);
+          return control;
+        }
         options = deps.cliDefaultSelection?.prepareInput(options) ?? options;
         return await runPromptTurn(promptInput, options);
       } finally {

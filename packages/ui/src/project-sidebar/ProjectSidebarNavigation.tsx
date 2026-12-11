@@ -1,6 +1,6 @@
-import { Blocks, CalendarClock } from "lucide-react";
+import { Blocks, Boxes, CalendarClock } from "lucide-react";
 import { memo } from "react";
-import { TID_AUTOMATIONS_OPEN } from "@zcode/shared/test-ids";
+import { TID_AUTOMATIONS_OPEN, TID_BUSINESS_MODELING_OPEN } from "@zcode/shared/test-ids";
 import type { ProjectSidebarProps } from "@/project-sidebar/contract.js";
 import { Button } from "@/components/ui/button.js";
 import { NewTaskButtonGroup } from "@/NewTaskButtonGroup.js";
@@ -21,6 +21,8 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
     | "automationsActive"
     | "onOpenPluginStore"
     | "pluginStoreActive"
+    | "onOpenBusinessModeling"
+    | "businessModelingActive"
     | "webRemoteControlWorkspaceSwitcher"
     | "navPrimarySlot"
     | "workspacePath"
@@ -65,6 +67,20 @@ export const ProjectSidebarNavigation = memo(function ProjectSidebarNavigation({
         >
           <Blocks className="size-4" />
           {intl.formatMessage({ id: "workspace.openPluginsSettings" })}
+        </Button>
+      ) : null}
+      {!props.isWebRemoteControl && props.onOpenBusinessModeling ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="lg"
+          className={`w-full justify-start gap-2 ${props.businessModelingActive ? "bg-selected text-foreground" : ""}`}
+          aria-pressed={props.businessModelingActive ?? false}
+          data-testid={TID_BUSINESS_MODELING_OPEN}
+          onClick={() => props.onOpenBusinessModeling?.()}
+        >
+          <Boxes className="size-4" aria-hidden="true" />
+          {intl.formatMessage({ id: "workspace.openBusinessModeling" })}
         </Button>
       ) : null}
       {/* 扩展导航条目（nav.primary）：手机远控与「插件市场」一同隐藏；逻辑都在 extension-slots。 */}

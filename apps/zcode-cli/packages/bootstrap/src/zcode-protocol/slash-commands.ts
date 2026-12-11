@@ -1,5 +1,6 @@
 import { BUILTIN_ZCODE_SLASH_COMMAND_HELP_ENTRIES, type ZCodeSlashCommand } from "@zcode/shared";
 import { BUILTIN_WORKFLOW_COMMAND_NAME } from "../builtin-workflow-command.js";
+import { BUILTIN_MODELING_COMMAND_NAME } from "../builtin-modeling-command.js";
 import {
   listZCodeCustomCommands,
   type ListZCodeCustomCommandsOptions,
@@ -16,6 +17,7 @@ export interface ListProtocolSlashCommandsOptions extends ListZCodeCustomCommand
    * 必须保持原样。协议服务端一律从 appRuntimePreferences 传入显式布尔。
    */
   dynamicWorkflowEnabled?: boolean;
+  businessModelingEnabled?: boolean;
 }
 
 export async function listProtocolSlashCommands(
@@ -26,7 +28,8 @@ export async function listProtocolSlashCommands(
   // 不会在门关着时借自定义命令的身份漏回目录。
   const builtins = listAppProtocolBuiltinSlashCommands().filter(
     (command) =>
-      options.dynamicWorkflowEnabled !== false || command.name !== BUILTIN_WORKFLOW_COMMAND_NAME,
+      (options.dynamicWorkflowEnabled !== false || command.name !== BUILTIN_WORKFLOW_COMMAND_NAME) &&
+      (options.businessModelingEnabled !== false || command.name !== BUILTIN_MODELING_COMMAND_NAME),
   );
   let customCommands: Awaited<ReturnType<typeof listZCodeCustomCommands>>["commands"] = [];
   try {

@@ -453,6 +453,8 @@ export interface ToolEntry extends ToolContractDeclaration {
     description?: string;
     inputSchema?: JsonSchema;
   };
+  /** 首次入参 Schema 校验失败时，工具可提供显示给用户和模型的具体原因。 */
+  describeInvalidInput?: (input: unknown) => ToolHandlerFailure | undefined;
   validateInput?: (
     input: unknown,
     context: ToolInputValidationContext,

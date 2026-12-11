@@ -82,6 +82,7 @@ import { getWorkflowRunToolEntry } from "./get-workflow-run.js";
 import { resumeWorkflowRunToolEntry } from "./resume-workflow-run.js";
 // import { workflowToolEntry } from "./workflow.js";
 import { createToolRuleNameSet } from "../tool-visibility.js";
+import { BUSINESS_MODELING_READ_TOOL_NAMES, BUSINESS_MODELING_WRITE_TOOL_NAMES } from "../../runtime/business-modeling/index.js";
 
 // direct 分支保留 Glob/Grep 工具实现；embedded search 分支由 registerBuiltInTools
 // 统一隐藏 Glob/Grep，并通过 Bash find/grep 接管搜索。
@@ -194,6 +195,7 @@ export function isDynamicWorkflowToolName(toolName: string): boolean {
 }
 
 interface RegisterBuiltInToolsOptions {
+  businessModelingTools?: readonly ToolEntry[];
   includePluginDiscovery?: boolean;
   bashTimeoutPolicy?: BashTimeoutPolicy;
   includeSkill?: boolean;
@@ -243,11 +245,23 @@ interface RegisterBuiltInToolsOptions {
 export function registerBuiltInTools(
   registry: {
     register(entry: ToolEntry, options?: { silentDuplicateWarning?: boolean }): void;
+    unregister?(name: string): void;
   },
   options: RegisterBuiltInToolsOptions = {},
 ): void {
   const allowedTools = options.allowedTools ? new Set(options.allowedTools) : undefined;
   const disallowedTools = createToolRuleNameSet(options.disallowedTools);
+  if (options.businessModelingTools) {
+    const enabled = new Map(options.businessModelingTools.map((entry) => [entry.metadata.name, entry]));
+    for (const name of [...BUSINESS_MODELING_READ_TOOL_NAMES, ...BUSINESS_MODELING_WRITE_TOOL_NAMES]) {
+      const entry = enabled.get(name);
+      if (entry && (!allowedTools || allowedTools.has(name)) && !disallowedTools?.has(name)) {
+        registry.register(entry, { silentDuplicateWarning: options.silentDuplicateWarnings });
+      } else {
+        registry.unregister?.(name);
+      }
+    }
+  }
 
   const sessionControlEntries = options.sessionControlKind
     ? new Map(

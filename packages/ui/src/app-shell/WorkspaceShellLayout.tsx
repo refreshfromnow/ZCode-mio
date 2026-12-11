@@ -108,6 +108,8 @@ import { useZCodeIntl } from "@/i18n/IntlProvider.js";
 import { useBaseWorkspaceServices } from "@/hooks/useWorkspaceServices.js";
 import { getPathLeaf, toFileUrl } from "@/lib/path.js";
 import { buildFileLinkLineFocus } from "@/lib/codeViewer.js";
+import type { CodeLocation } from "@zcode/shared/business-modeling";
+import { BusinessModelingPage, useSessionBusinessModeling } from "@/business-modeling/index.js";
 import { shouldOpenAssistantHtmlInBrowser } from "@/lib/assistantPreviewCards.js";
 import { setWorkspaceSidebarResizeActive } from "@/lib/workspaceSidebarResizeState.js";
 import { buildTaskWorkspaceKey } from "@/lib/taskQueryCache.js";
@@ -313,6 +315,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   pluginStoreOpenVersion,
   openAutomationId,
   openAutomationTab,
+  openBusinessModels,
+  onOpenBusinessModelsConsumed,
+  handleOpenBusinessModeling,
   openWorkflow,
   onOpenWorkflowConsumed,
   onOpenSavedWorkflowInHub,
@@ -373,6 +378,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   isTerminalOpen,
   isSidebarVisible,
   isSidePaneOpen,
+  executionMindmapEnabled,
+  businessModelingEnabled,
   sidePaneFullView,
   isBrowserOpen,
   supportsEmbeddedBrowser,
@@ -1479,16 +1486,16 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     }),
     [activeTaskId, handleOpenDraftPluginUi, showChatMainView],
   );
-  const primaryNavigationBack =
-    workspaceMainView === "plugin-store" ? showChatMainView : handleTaskNavBack;
-  const canPrimaryNavigationBack = workspaceMainView === "plugin-store" || canTaskNavBack;
+  const returnToChat = workspaceMainView === "plugin-store" || workspaceMainView === "business-modeling";
+  const primaryNavigationBack = returnToChat ? showChatMainView : handleTaskNavBack;
+  const canPrimaryNavigationBack = returnToChat || canTaskNavBack;
   useEffect(() => {
     if (
       isWebRemoteControlShell &&
-      (workspaceMainView === "automations" || workspaceMainView === "plugin-store")
+      workspaceMainView !== "chat"
     ) {
       // 修复原因：手机远控复用桌面 shell 时可能保留上一次主视图状态；
-      // 远控不承载 Automations，必须立即回落到 continuous/replayable 边界之外的聊天页。
+      // 手机远控的主区域承载聊天，离开工作区全屏页时返回聊天。
       onWorkspaceMainViewChange("chat");
     }
   }, [isWebRemoteControlShell, onWorkspaceMainViewChange, workspaceMainView]);
@@ -2173,7 +2180,32 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
     ],
   );
   const activeSideTab = getActiveSidePaneTab(sidePaneState);
+  const onOpenExecutionMindmap = executionMindmapEnabled ? handleOpenExecutionMindmap : undefined;
+  const showBusinessModels = businessModelingEnabled && !isWebRemoteControlShell;
+  const modelingWorkspace = workspaceAbsPath
+    ? { workspacePath: workspaceAbsPath, workspaceIdentity: workspaceIdentity ?? undefined, remoteSessionId: workspaceRemoteSessionId }
+    : null;
+  const showModelingCapsule = showBusinessModels && workspaceMainView === "chat" &&
+    isWorkspaceVisible && Boolean(activeTaskId) && !workspaceReadOnlyReason;
+  const sessionModeling = useSessionBusinessModeling(modelingWorkspace, activeTaskId, showModelingCapsule);
+  const businessModeling = useMemo(
+    () => showModelingCapsule ? { modeling: sessionModeling, onOpenRecords: handleOpenBusinessModeling } : undefined,
+    [handleOpenBusinessModeling, sessionModeling, showModelingCapsule],
+  );
+  const openModelCode = useCallback(({ file, line, endLine }: CodeLocation) => {
+    showChatMainView();
+    handleOpenCodeViewer({
+      type: "file",
+      title: getPathLeaf(file),
+      path: file,
+      ...buildFileLinkLineFocus([{ startLine: line, endLine: endLine ?? line }]),
+      workspacePath: workspaceAbsPath,
+      workspaceIdentity,
+      workspaceRemoteSessionId,
+    });
+  }, [handleOpenCodeViewer, showChatMainView, workspaceAbsPath, workspaceIdentity, workspaceRemoteSessionId]);
   const executionMindmapOpen =
+    executionMindmapEnabled &&
     isSidePaneOpen &&
     activeSideTab?.type === "execution-mindmap" &&
     activeSideTab.sessionId === activeTaskId;
@@ -2204,6 +2236,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   const renderSidePanePanel = (options: { mobileOverlay?: boolean } = {}) => (
     <AnimatedSidePanePanel
       services={services}
+      executionMindmapEnabled={executionMindmapEnabled}
       isDesktop={isDesktop}
       isWindowsDesktop={isWindowsDesktop}
       frameClassName={resolveWorkspaceShellWindowChromeClass({
@@ -2321,8 +2354,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
   // 修复原因：Draft 之前维护一套独立轻量 header，导致 side pane、caption 安全区和拖拽入口
   // 与 Task Header 分叉。桌面端统一复用 WorkspaceHeader，只由 variant 裁剪 task 专属内容；
   // 手机远控无 active task 时仍不渲染桌面 chrome，继续遵守 replayable overlay 边界。
-  const shouldRenderMainViewHeader =
-    workspaceMainView !== "automations" && workspaceMainView !== "plugin-store";
+  const shouldRenderMainViewHeader = workspaceMainView === "chat";
   const shouldRenderWorkspaceHeader =
     shouldRenderMainViewHeader && (activeTaskId !== null || isDesktop);
   // 修复原因：ErrorBoundary resetKeys 的数组如果每次 render 都重新创建，
@@ -2395,6 +2427,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
       automationsActive={workspaceMainView === "automations"}
       onOpenPluginStore={handleOpenPluginStore}
       pluginStoreActive={workspaceMainView === "plugin-store"}
+      onOpenBusinessModeling={showBusinessModels ? handleOpenBusinessModeling : undefined}
+      businessModelingActive={workspaceMainView === "business-modeling"}
       navPrimarySlot={navPrimarySlot}
       // 桌面没有 mobile 导航动作；内联包装曾让右侧开关穿透侧栏 memo，重复渲染全部项目。
       onWebRemoteTaskOpen={
@@ -2415,6 +2449,24 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
           : handleWebRemoteTaskSwitchingChange
       }
     />
+  );
+
+  const renderBusinessModelingMain = () => (
+    <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col bg-background">
+      <AutomationsMainBreadcrumbFrame
+        isDesktop={Boolean(isDesktop)}
+        sectionLabel={intl.formatMessage({ id: "workspace.openBusinessModeling" })}
+        ariaLabel={intl.formatMessage({ id: "settings.breadcrumbLabel" })}
+      >
+        <ScopedErrorBoundary scope="business-modeling-main" resetKeys={workspaceOnlyResetKeys}
+          variant="panel" className="min-h-0 flex-1">
+          <BusinessModelingPage workspace={modelingWorkspace} workspaceName={projectName}
+            sessionId={activeTaskId} openRequest={openBusinessModels}
+            onOpenRequestConsumed={onOpenBusinessModelsConsumed} onBackToChat={showChatMainView}
+            onOpenFileLink={openModelCode} />
+        </ScopedErrorBoundary>
+      </AutomationsMainBreadcrumbFrame>
+    </main>
   );
 
   // 断点切换曾卸载查看 Reporter，伪造离开后返回并清掉手动未读。
@@ -2502,7 +2554,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
         }
         chatOverlay={workspaceMainView === "chat" ? renderChatFindDialog() : undefined}
         chatContent={
-          workspaceMainView === "automations" && !isWebRemoteControlShell ? (
+          workspaceMainView === "business-modeling" && showBusinessModels ? renderBusinessModelingMain()
+          : workspaceMainView === "automations" && !isWebRemoteControlShell ? (
             <main
               id={AUTOMATIONS_TOAST_ANCHOR_ID}
               className="flex h-full min-h-0 flex-1 flex-col bg-background"
@@ -2627,8 +2680,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                   onOpenBackgroundBash={handleOpenBackgroundBash}
                   onOpenSubagentSession={handleOpenSubagentSession}
                   onOpenSubagentDirectory={handleOpenSubagentDirectory}
-                  onOpenExecutionMindmap={handleOpenExecutionMindmap}
+                  onOpenExecutionMindmap={onOpenExecutionMindmap}
                   executionMindmapOpen={executionMindmapOpen}
+                  businessModeling={businessModeling}
                   onSyncSubagentSessionTabs={handleSyncSubagentSessionTabs}
                   onOpenPlanDetail={handleOpenPlanDetail}
                   onOpenWorkflowRun={handleOpenWorkflowRun}
@@ -2944,7 +2998,8 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                         </Button>
                       ) : null}
                       <div className="min-h-0 flex-1 overflow-hidden">
-                        {workspaceMainView === "automations" && !isWebRemoteControlShell ? (
+                        {workspaceMainView === "business-modeling" && showBusinessModels ? renderBusinessModelingMain()
+                        : workspaceMainView === "automations" && !isWebRemoteControlShell ? (
                           <main
                             id={AUTOMATIONS_TOAST_ANCHOR_ID}
                             className="flex h-full min-h-0 flex-1 flex-col bg-background"
@@ -3094,8 +3149,9 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                                   onOpenBackgroundBash={handleOpenBackgroundBash}
                                   onOpenSubagentSession={handleOpenSubagentSession}
                                   onOpenSubagentDirectory={handleOpenSubagentDirectory}
-                                  onOpenExecutionMindmap={handleOpenExecutionMindmap}
+                                  onOpenExecutionMindmap={onOpenExecutionMindmap}
                                   executionMindmapOpen={executionMindmapOpen}
+                                  businessModeling={businessModeling}
                                   onSyncSubagentSessionTabs={handleSyncSubagentSessionTabs}
                                   onOpenSelectionSideChat={handleOpenSelectionSideChat}
                                   onOpenPlanDetail={handleOpenPlanDetail}
@@ -3124,7 +3180,7 @@ const WorkspaceShellLayoutContent = memo(function WorkspaceShellLayoutComponent(
                     </section>
                   </ResizablePanel>
                   {isWebRemoteControlShell ||
-                  (workspaceMainView !== "automations" && workspaceMainView !== "plugin-store") ? (
+                  workspaceMainView === "chat" ? (
                     <AnimatedTerminalPanel
                       frameClassName={cn(
                         isSidePaneVisible

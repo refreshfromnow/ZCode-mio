@@ -254,8 +254,9 @@ export async function finishModelStepWithoutToolCalls(
     state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
     return "continue";
   }
+  const coverageEnabled = () => this.config.executionCoverage?.enabled !== false && this.businessModelingWriteToolsActive !== true;
   const count = state.coverageContinuationCount ?? 0;
-  const goal = count < MAX_COVERAGE_CONTINUATIONS
+  const goal = coverageEnabled() && count < MAX_COVERAGE_CONTINUATIONS
     ? await this.readSessionTargetForContext?.(state.turnTraceContext)
     : undefined;
   if (isActiveCoverageGoal(goal)) {
@@ -266,7 +267,8 @@ export async function finishModelStepWithoutToolCalls(
         ? initialRequest
         : (latestCoverageUserText(state.turnRequestState.entries) ?? "");
     const report = await readExecutionCoverage(this, request, state.turnTraceContext, goal);
-    const summary = report?.hasGaps ? coverageGapText(report, "targets") : undefined;
+    const summary =
+      coverageEnabled() && report?.hasGaps ? coverageGapText(report, "targets") : undefined;
     // 只比较目标缺项。旁路脚本和配置键的变化不占用本轮续跑次数。
     if (report && summary !== undefined && summary !== state.coverageReviewSummary) {
       const nextCount = count + 1;
@@ -283,8 +285,10 @@ export async function finishModelStepWithoutToolCalls(
       state.coverageContinuationCount = nextCount;
       state.coverageReviewSummary = summary;
       state.coverageReviewTextOnly = false;
-      state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
-      return "continue";
+      if (coverageEnabled()) {
+        state.turnMachine = new TurnMachineImpl(state.turnMachine.aggregateResults());
+        return "continue";
+      }
     }
   }
   if (state.activeTurn) {

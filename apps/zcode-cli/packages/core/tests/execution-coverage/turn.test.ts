@@ -1,16 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   HookEventName,
   createMessageId,
   createPartId,
   createRootTraceContext,
   createSessionId,
+  formatGoalCompletionVerificationPrompt,
   formatGoalContinuationPrompt,
   type ModelRequest,
   type ModelResult,
   type SessionGoal,
 } from "@zcode/contracts";
-import type { AgentRuntimeDeps } from "../../src/runtime/types.js";
+import * as coverageAnalysis from "@zcode/shared/execution-coverage";
+import type { AgentRuntimeConfig, AgentRuntimeDeps } from "../../src/runtime/types.js";
 import { PermissionService, defaultPermissionConfig } from "../../src/permission/service.js";
 import { readExecutionCoverage } from "../../src/runtime/execution-coverage/contract.js";
 import { wrapSystemReminderForSource } from "../../src/system-reminder/source.js";
@@ -35,6 +37,7 @@ function textResult(text: string): ModelResult {
 
 function createCoverageRuntime(options: {
   responses: readonly ModelResult[];
+  executionCoverage?: AgentRuntimeConfig["executionCoverage"];
   sessionId?: ReturnType<typeof createSessionId>;
   store?: ReturnType<typeof createRecordingMessageStore>;
   hookRunner?: NonNullable<AgentRuntimeDeps["hookRunner"]>;
@@ -55,6 +58,7 @@ function createCoverageRuntime(options: {
     sessionId,
     {
       compact: { enabled: false },
+      executionCoverage: options.executionCoverage,
       mode: "yolo",
       modelSelection: selection,
       modelStreaming: "off",
@@ -231,6 +235,64 @@ async function persistFailedWebFetch(
 }
 
 describe("execution coverage continuation in a runtime turn", () => {
+  it("runs only native goal verification when execution coverage starts disabled", async () => {
+    const store = createRecordingMessageStore();
+    const sessionId = createSessionId();
+    const goal = installActiveCoverageGoal(store, sessionId, `/goal ${COVERAGE_REQUEST}`);
+    const analyzeCoverage = vi.spyOn(coverageAnalysis, "analyzeExecutionCoverage");
+    const updateTargetStatus = vi.fn(async () => ({ ...goal, status: "complete" as const }));
+    Object.assign(store, { updateTargetStatus });
+    const { requests, runtime } = createCoverageRuntime({
+      sessionId,
+      store,
+      executionCoverage: { enabled: false },
+      responses: [
+        textResult("[Intent: Confirm the recorded result.]"),
+        textResult(JSON.stringify({ passed: true, reason: "Reviewed the records", nextAction: "" })),
+      ],
+    });
+
+    await runtime.executeTurn(goal.objective);
+    expect(requests).toHaveLength(1);
+    expect(coverageNotices(store)).toHaveLength(0);
+    expect(await runtime.continueActiveTargetIfIdle({ verifyBeforeContinue: true })).toBeNull();
+
+    expect(requests).toHaveLength(2);
+    expect(requestText(requests[1]!.messages.slice(-1))).toBe(
+      formatGoalCompletionVerificationPrompt(goal),
+    );
+    expect(updateTargetStatus).toHaveBeenCalledWith({ sessionID: sessionId, status: "complete" });
+    expect(analyzeCoverage).not.toHaveBeenCalled();
+    analyzeCoverage.mockRestore();
+  });
+
+  it("restores coverage continuation in the same session after a runtime toggle", async () => {
+    const store = createRecordingMessageStore();
+    const sessionId = createSessionId();
+    const goal = installActiveCoverageGoal(store, sessionId, `/goal ${COVERAGE_REQUEST}`);
+    const intent = "Confirm the recorded result.";
+    const { requests, runtime } = createCoverageRuntime({
+      sessionId,
+      store,
+      responses: [
+        textResult(`[Intent: ${intent}]`),
+        textResult("The result still needs review."),
+        textResult("The result still needs review."),
+      ],
+      onRequest: (_request, index, runtime) => {
+        if (index === 0) runtime.setExecutionCoverageEnabled(false);
+      },
+    });
+
+    await runtime.executeTurn(goal.objective);
+    expect(requests).toHaveLength(1);
+    expect(coverageNotices(store)).toHaveLength(0);
+    runtime.setExecutionCoverageEnabled(true);
+    await runtime.executeTurn(goal.objective);
+    expect(requests).toHaveLength(3);
+    expect(coverageNotices(store)).toHaveLength(1);
+  });
+
   it("stops after one unchanged active /goal continuation while keeping tools available", async () => {
     const store = createRecordingMessageStore();
     const sessionId = createSessionId("coverage-active-goal-deduplicated-targets");

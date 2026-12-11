@@ -419,6 +419,10 @@ export const TID_SETTINGS_TOTAL_TOKENS_REMINDER_SWITCH = "settings-total-tokens-
 /** 行为与工具中的 Agent 总在后台运行开关 */
 export const TID_SETTINGS_AGENT_ALWAYS_BACKGROUND_SWITCH =
   "settings-agent-always-background-switch";
+/** 行为与工具中的执行思维导图开关 */
+export const TID_SETTINGS_EXECUTION_MINDMAP_SWITCH = "settings-execution-mindmap-switch";
+export const TID_SETTINGS_BUSINESS_MODELING_SWITCH = "settings-business-modeling-switch";
+export const TID_BUSINESS_MODELING_OPEN = "business-modeling-sidebar-open";
 /** 行为与工具中的 Agent 回复语言输入框 */
 export const TID_SETTINGS_REPLY_LANGUAGE_INPUT = "settings-reply-language-input";
 /** 常规设置中的数据存储路径只读输入框 */

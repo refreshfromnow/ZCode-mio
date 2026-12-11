@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import { resolveWorkspaceHookTrustIdentityForWorkspace } from "@zcode/adapters/config";
+import { createConfig, resolvePath, resolveWorkspaceHookTrustIdentityForWorkspace } from "@zcode/adapters/config";
 import type { SessionId } from "@zcode/contracts";
 import {
   sessionLifecycleActivationParamsSchema,
@@ -26,7 +26,7 @@ import type {
   McpServerNotification,
 } from "@zcode/contracts";
 import { requestMcpElicitation } from "./interaction-broker.js";
-import { InMemoryWorkspaceHookPolicyProvider } from "@zcode/core";
+import { BusinessModelStore, businessModelDatabasePath, InMemoryWorkspaceHookPolicyProvider } from "@zcode/core";
 import {
   V4_METHODS,
   V4_NOTIFICATIONS,
@@ -132,6 +132,9 @@ import { listPluginUiSurfaces } from "./plugin-ui-surfaces.js";
 import { updateInteractionPreferences } from "./interaction-preferences.js";
 import { refreshProviderRegistry, updateAccountProviderConfig } from "./account-provider-config.js";
 import { updateModelIoPreferences } from "./model-io-preferences.js";
+import { updateExecutionMindmapPreferences } from "./execution-mindmap-preferences.js";
+import { handleSessionBusinessModeling, handleWorkspaceBusinessModels } from "./business-modeling-handlers.js";
+import { updateBusinessModelingPreferences } from "./business-modeling-preferences.js";
 import { updateOffPeakToolPolicy } from "./off-peak-tool-policy.js";
 import { updateDynamicWorkflowPolicy } from "./dynamic-workflow-policy.js";
 import { grantWorkspaceHookTrustForProtocol } from "./workspace-hook-trust.js";
@@ -355,6 +358,9 @@ export class ZCodeProtocolAgentServer {
     this.context = {
       assertServing: () => this.runtimeResources.assertServing(),
       deps: resolvedDeps,
+      businessModelingStore: deps.businessModelingStore ?? new BusinessModelStore(() =>
+        businessModelDatabasePath(resolvePath(createConfig({ env: deps.env }).config.storage.dir)),
+      ),
       logger: this.logger,
       appRuntimePreferences: {
         askUserQuestionAutoResolutionEnabled: true,
@@ -530,6 +536,11 @@ export class ZCodeProtocolAgentServer {
       const errors = results.flatMap((result) =>
         result.status === "rejected" ? [result.reason] : [],
       );
+      try {
+        this.context.businessModelingStore?.close();
+      } catch (error) {
+        errors.push(error);
+      }
       if (errors.length)
         shutdown.reject(new AggregateError(errors, "Protocol runtime shutdown failed"));
       else shutdown.resolve();
@@ -878,6 +889,20 @@ export class ZCodeProtocolAgentServer {
         return await updateInteractionPreferences(this.context, request.params);
       case zcodeProtocolMethods.workspaceUpdateModelIoPreferences:
         return await updateModelIoPreferences(this.context, request.params);
+      case zcodeProtocolMethods.workspaceUpdateExecutionMindmapPreferences:
+        return updateExecutionMindmapPreferences(this.context, request.params);
+      case zcodeProtocolMethods.sessionStartBusinessModeling:
+      case zcodeProtocolMethods.sessionEndBusinessModeling:
+      case zcodeProtocolMethods.sessionGetBusinessModelingState:
+        return await handleSessionBusinessModeling(this.context, request.method, request.params, request.trace);
+      case zcodeProtocolMethods.workspaceBusinessModelsList:
+      case zcodeProtocolMethods.workspaceBusinessModelsGet:
+      case zcodeProtocolMethods.workspaceBusinessModelsEnd:
+      case zcodeProtocolMethods.workspaceBusinessModelsDelete:
+      case zcodeProtocolMethods.workspaceBusinessModelsExport:
+        return await handleWorkspaceBusinessModels(this.context, request.method, request.params);
+      case zcodeProtocolMethods.workspaceUpdateBusinessModelingPreferences:
+        return await updateBusinessModelingPreferences(this.context, request.params);
       case zcodeProtocolMethods.workspaceUpdateOffPeakToolPolicy:
         return await updateOffPeakToolPolicy(this.context, request.params);
       case zcodeProtocolMethods.workspaceUpdateDynamicWorkflowPolicy:

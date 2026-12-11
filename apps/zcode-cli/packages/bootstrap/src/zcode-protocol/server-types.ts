@@ -13,7 +13,7 @@ import {
 } from "@zcode/contracts";
 import type { McpTelemetryTracker } from "@zcode/adapters";
 import type { SessionDataFilesPort } from "@zcode/adapters/storage";
-import type { WorkspaceHookPolicyProvider } from "@zcode/core";
+import type { BusinessModelStore, WorkspaceHookPolicyProvider } from "@zcode/core";
 import type { AccountProviderConfigSnapshot } from "@zcode/provider";
 import {
   zcodeProtocolErrorCodes,
@@ -53,6 +53,7 @@ export interface ZCodeProtocolAgentDependencies {
    */
   createSessionEventStore?(sessionId: string): SessionEventStorePort;
   cwd?: string;
+  businessModelingStore?: BusinessModelStore;
   env?: NodeJS.ProcessEnv;
   loggerFactory?: LoggerFactory;
   mcpPort?: McpPort;
@@ -100,6 +101,9 @@ export interface ZCodeProtocolSessionRecord {
   totalTokensReminderEnabled: boolean;
   /** Agent 是否总在后台运行；创建或冷恢复时从 Host 读一次，fork 与旁路会话沿用父记录。 */
   agentAlwaysBackgroundEnabled: boolean;
+  /** 创建时读取的偏好，供首次全局同步前的子会话和 fork 继承。 */
+  executionMindmapEnabled?: boolean;
+  businessModelingEnabled?: boolean;
   modelContextBudgetStrategy: ZCodeModelContextBudgetStrategy;
   createdAt: number;
   deliveryKind?: ZCodeDeliveryKind;
@@ -154,6 +158,8 @@ export interface ZCodeProtocolAgentServerContext {
   appRuntimePreferences: {
     askUserQuestionAutoResolutionEnabled: boolean;
     modelIoFullRetentionEnabled: boolean;
+    executionMindmapEnabled?: boolean;
+    businessModelingEnabled?: boolean;
     /** host 同步的 Off-Peak 工具面门禁；缺省 false（fail-closed），供 v4 冷恢复等无 host 参数的路径读取。 */
     offPeakToolEnabled: boolean;
     /**
@@ -168,6 +174,7 @@ export interface ZCodeProtocolAgentServerContext {
      */
     dynamicWorkflowMode?: DynamicWorkflowMode;
   };
+  businessModelingStore?: BusinessModelStore;
   // 竖切：v4 conversation 通道（订阅/帧/命令），与旧 session/* 方法并存。
   // 构造顺序问题（gateway 闭包持有 context）用可选字段收口，server 构造完立即赋值。
   v4Gateway?: ConversationV4Gateway;

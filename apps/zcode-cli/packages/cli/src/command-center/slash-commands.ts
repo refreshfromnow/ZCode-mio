@@ -101,10 +101,10 @@ export function parseSlashCommand(input: string): SlashCommand | null {
     };
   }
 
-  if (rawName === "init") {
+  if (rawName === "init" || rawName === "modeling") {
     return {
       args,
-      name: "init",
+      name: rawName,
       rawName,
       type: "known",
     };

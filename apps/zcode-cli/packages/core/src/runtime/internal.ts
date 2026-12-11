@@ -86,6 +86,8 @@ export interface AgentRuntimeInternal
   sessionId: SessionId;
   turnNumber: number;
   config: AgentRuntimeConfig;
+  businessModeling?: import("./business-modeling/index.js").SessionBusinessModeling;
+  businessModelingWriteToolsActive: boolean;
   permissionService: PermissionService;
   permissionBroker: PermissionBrokerPort;
   toolScheduler: ToolScheduler;

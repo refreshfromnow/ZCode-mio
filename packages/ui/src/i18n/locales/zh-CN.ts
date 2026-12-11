@@ -3890,6 +3890,15 @@ const zhCN: Record<string, string> = {
   "settings.modelIoFullRetention": "完整保留模型 I/O",
   "settings.modelIoFullRetentionDescription":
     "保留完整的模型请求和响应，不自动压缩、限制大小或删除旧记录。",
+  "settings.executionMindmap": "执行思维导图",
+  "settings.executionMindmapDescription":
+    "在会话中实时可视化展示目标、接口实测过程与情报线索，并在 /goal 模式下启用缺口查漏补缺。关闭后隐藏导图入口、停止解析并关闭 /goal 缺口续跑。",
+  "settings.executionMindmapSaveError": "保存执行思维导图设置失败",
+  "workspace.openBusinessModeling": "业务建模",
+  "settings.businessModeling": "业务建模",
+  "settings.businessModelingDescription":
+    "按项目归档目标站点的 OpenAPI 接口文档、源码调用链、权限校验点与业务逻辑模型。关闭后隐藏左侧入口与底栏按钮，并卸载业务建模工具。",
+  "settings.businessModelingSaveError": "保存业务建模设置失败",
   "settings.performanceMode": "性能模式",
   "settings.performanceModeDescription": "精简渲染输出，提高性能。",
   "settings.taskAutoArchive": "自动归档旧会话",

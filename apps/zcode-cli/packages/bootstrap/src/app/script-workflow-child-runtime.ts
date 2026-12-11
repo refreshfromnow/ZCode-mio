@@ -125,6 +125,7 @@ export async function createScriptWorkflowAgentRuntime(input: {
       ? (input.request.opts?.systemPrompt ?? inheritedSystemPrompt)
       : undefined;
   const childMcp = await input.deps.runtime.createChildMcpAccess();
+  const modeling = input.deps.runtime.getBusinessModelingChildBindings?.();
   const parentSelection = input.deps.runtime.getSessionModelSelection();
   const requestedSelection = input.request.opts?.model
     ? parseProviderQualifiedModelSelection(input.request.opts.model)
@@ -156,9 +157,11 @@ export async function createScriptWorkflowAgentRuntime(input: {
       toolAllowlist: input.request.opts?.tools,
       workingDirectory: input.deps.workingDirectory,
       ...input.configOverrides,
+      ...modeling?.config,
       mcp: childMcp.config,
     },
     {
+      ...modeling?.deps,
       ...createRuntimeDeps(input.deps, input.traceContext, input.childSessionId, {
         // 对外交互端口只能由父 runtime 铸造：子会话不是客户端认识的身份。
         // 这里过去直接用 `appOptions.providerRuntimeHeadersPort` /

@@ -2664,6 +2664,8 @@ export function createLocalServices(options: {
               toolSearchMode: settings.toolSearchMode ?? DEFAULT_APP_TOOL_SEARCH_MODE,
               totalTokensReminderEnabled: settings.totalTokensReminderEnabled === true,
               agentAlwaysBackgroundEnabled: settings.agentAlwaysBackgroundEnabled !== false,
+              executionMindmapEnabled: settings.executionMindmapEnabled !== false,
+              businessModelingEnabled: settings.businessModelingEnabled !== false,
               memoryEnabled: settings.memoryEnabled === true,
               modelContextBudgetStrategy,
               // user-execution 只消费 Shell；共享默认策略是统一 result schema 的兼容占位，
@@ -2875,6 +2877,8 @@ export function createLocalServices(options: {
               settings.askUserQuestionAutoResolutionEnabled !== false,
             modelIoFullRetentionEnabled: settings.modelIoFullRetentionEnabled === true,
             pluginAutoRecommendationEnabled: settings.pluginAutoRecommendationEnabled === true,
+            executionMindmapEnabled: settings.executionMindmapEnabled !== false,
+            businessModelingEnabled: settings.businessModelingEnabled !== false,
           };
         },
         warn: (message) => botLog.warn(message),

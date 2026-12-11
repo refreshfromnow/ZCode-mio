@@ -45,6 +45,7 @@ import type {
 import type { ComposerMentionPrefill } from "@/store/zcodeSessionStoreTypes.js";
 import type { TaskFindDialogProps } from "@/quickpick/TaskFindDialog.js";
 import type { AutomationsNavigationTab, OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
+import type { OpenBusinessModels } from "@/business-modeling/contract.js";
 import type { SidePaneFullViewController } from "@/side-pane-full-view/contract.js";
 
 export interface WorkspaceShellZCodeState {
@@ -212,14 +213,19 @@ export interface GitChangeSummary {
   removed: number;
 }
 
-export type WorkspaceMainView = "chat" | "automations" | "plugin-store";
+export type WorkspaceMainView = "chat" | "automations" | "plugin-store" | "business-modeling";
 
 export interface WorkspaceShellLayoutProps extends Omit<AppProps, "baseFeedbackService"> {
+  executionMindmapEnabled: boolean;
+  businessModelingEnabled: boolean;
   workspaceReadOnlyReason?: string;
   workspaceMainView: WorkspaceMainView;
   pluginStoreOpenVersion: number;
   openAutomationId: string | null;
   openAutomationTab: AutomationsNavigationTab | null;
+  openBusinessModels: OpenBusinessModels | null;
+  onOpenBusinessModelsConsumed: () => void;
+  handleOpenBusinessModeling: (request?: OpenBusinessModels) => void;
   /** 中枢深链：落到某个已保存工作流的详情页；定位后由 `onOpenWorkflowConsumed` 清空。 */
   openWorkflow: SavedWorkflowsOpenTarget | null;
   onOpenWorkflowConsumed: () => void;

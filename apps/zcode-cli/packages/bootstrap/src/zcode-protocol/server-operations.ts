@@ -132,6 +132,9 @@ import {
   type ZCodeProtocolToolInputTransmissionState,
 } from "./server-types.js";
 import { createWorkspaceZCodeApp } from "./workspace-model-runtime.js";
+import { publishBusinessModelChange } from "./business-modeling-handlers.js";
+import { resolveBusinessModelWorkspaceKey } from "@zcode/core";
+import { resolveBuiltinModelingCommand } from "../builtin-modeling-command.js";
 import { buildAppUsageSnapshot, resolveTzOffsetMs } from "./usage-stats-builder.js";
 import { createProtocolInteractionBroker } from "./interaction-broker.js";
 import { createProtocolAutomationPort } from "./automation-port.js";
@@ -203,6 +206,8 @@ interface SessionStartupPreferences {
   toolSearchMode: AppToolSearchMode;
   totalTokensReminderEnabled: boolean;
   agentAlwaysBackgroundEnabled: boolean;
+  executionMindmapEnabled: boolean;
+  businessModelingEnabled: boolean;
   resolveInitialBashShellSelection: () => Promise<ExecutionShellSelection | undefined>;
 }
 
@@ -2275,6 +2280,20 @@ export async function sendPrompt(context: ZCodeProtocolAgentServerContext, rawPa
   }
   assertExpectedRevision(record, params.expectedRevision);
   assertExpectedProviderRevision(context, record, params.expectedProviderRevision);
+  if (resolveBuiltinModelingCommand(params.content)?.kind === "end") {
+    // 结束建模不调用模型，同步回传 runtime 给出的拒绝原因。
+    await record.app.submitPrompt(params.content, {
+      inputId: params.inputId,
+      queryId: params.queryId as QueryId | undefined,
+      traceContext: record.traceContext,
+    });
+    await afterStateMutation(context, record, "prompt_completed");
+    return {
+      accepted: true as const,
+      sessionId: record.app.sessionId,
+      stateRevision: record.stateRevision,
+    };
+  }
   if (record.activeAbortController) {
     context.logger?.warn("ZCode Protocol session/send rejected: active prompt exists", {
       inputId: params.inputId,
@@ -3711,6 +3730,8 @@ async function requestSessionRuntimePreferences(
         totalTokensReminderEnabled: false,
         // 旧 Host 不知道这个开关，按产品缺省开启。
         agentAlwaysBackgroundEnabled: true,
+        executionMindmapEnabled: true,
+        businessModelingEnabled: true,
       };
     }
     throw error;
@@ -3736,6 +3757,8 @@ async function resolveSessionStartupPreferences(
       toolSearchMode: source.parent.toolSearchMode,
       totalTokensReminderEnabled: source.parent.totalTokensReminderEnabled,
       agentAlwaysBackgroundEnabled: source.parent.agentAlwaysBackgroundEnabled,
+      executionMindmapEnabled: source.parent.executionMindmapEnabled !== false,
+      businessModelingEnabled: source.parent.businessModelingEnabled !== false,
       resolveInitialBashShellSelection: async () => inheritedShellSelection,
     };
   }
@@ -3762,6 +3785,8 @@ async function resolveSessionStartupPreferences(
     toolSearchMode: runtimePreferences.toolSearchMode,
     totalTokensReminderEnabled: runtimePreferences.totalTokensReminderEnabled,
     agentAlwaysBackgroundEnabled: runtimePreferences.agentAlwaysBackgroundEnabled,
+    executionMindmapEnabled: runtimePreferences.executionMindmapEnabled,
+    businessModelingEnabled: runtimePreferences.businessModelingEnabled,
     resolveInitialBashShellSelection: async () => {
       const executionPreferences = await requestSessionRuntimePreferences(
         context,
@@ -3857,10 +3882,16 @@ async function createRecord(
   // automation-port 需要读取「本会话」的实时 model/mode/thought；record 在 app 之后才建。
   // 用可变持有者做惰性绑定：CronCreate 在 turn 中调用 create() 时 record 早已就绪。
   let ownSessionRecord: ZCodeProtocolSessionRecord | undefined;
+  const executionMindmapEnabled =
+    context.appRuntimePreferences.executionMindmapEnabled ??
+    startupPreferences.executionMindmapEnabled;
+  const businessModelingEnabled = context.appRuntimePreferences.businessModelingEnabled ?? startupPreferences.businessModelingEnabled;
   const app = await createWorkspaceZCodeApp(context, workspace, {
     env: context.deps.env,
     eventStore,
     resume,
+    businessModelingStore: context.businessModelingStore,
+    onBusinessModelChanged: (change) => publishBusinessModelChange(context, workspace, change),
     additionalDirectories: params.additionalDirectories ?? startupPreferences.additionalDirectories,
     runtimeConfig: {
       mode: "mode" in params ? params.mode : undefined,
@@ -3886,6 +3917,11 @@ async function createRecord(
       nativeSearchEnhancementsEnabled: startupPreferences.nativeSearchEnhancementsEnabled,
       toolSearch: { mode: startupPreferences.toolSearchMode },
       totalTokensReminder: { enabled: startupPreferences.totalTokensReminderEnabled },
+      executionCoverage: { enabled: executionMindmapEnabled },
+      businessModeling: {
+        enabled: businessModelingEnabled,
+        workspaceKey: resolveBusinessModelWorkspaceKey(workspace.workspacePath, workspace.workspaceIdentity),
+      },
       // Agent 是否总在后台运行（07-subagent.md「ZCode 当前实现」）；bootstrap 合并 subagents 时保留其余字段。
       subagents: { alwaysBackground: startupPreferences.agentAlwaysBackgroundEnabled },
       modelContextBudgetStrategy: startupPreferences.modelContextBudgetStrategy,
@@ -3997,6 +4033,16 @@ async function createRecord(
     version: context.deps.version,
     modelIoFullRetentionEnabled: context.appRuntimePreferences.modelIoFullRetentionEnabled,
   });
+  // 创建期间的偏好更新只遍历已登记会话。登记前应用创建期间收到的最新值。
+  const currentExecutionMindmapEnabled =
+    context.appRuntimePreferences.executionMindmapEnabled ?? executionMindmapEnabled;
+  if (currentExecutionMindmapEnabled !== executionMindmapEnabled) {
+    app.setExecutionMindmapEnabled?.(currentExecutionMindmapEnabled);
+  }
+  const currentBusinessModelingEnabled = context.appRuntimePreferences.businessModelingEnabled ?? businessModelingEnabled;
+  if (currentBusinessModelingEnabled !== businessModelingEnabled) {
+    app.setBusinessModelingEnabled?.(currentBusinessModelingEnabled);
+  }
   const now = Date.now();
   const record: ZCodeProtocolSessionRecord = {
     app,
@@ -4010,6 +4056,8 @@ async function createRecord(
     toolSearchMode: startupPreferences.toolSearchMode,
     totalTokensReminderEnabled: startupPreferences.totalTokensReminderEnabled,
     agentAlwaysBackgroundEnabled: startupPreferences.agentAlwaysBackgroundEnabled,
+    executionMindmapEnabled: currentExecutionMindmapEnabled,
+    businessModelingEnabled: currentBusinessModelingEnabled,
     ...(parentSessionId ? { parentSessionId } : {}),
     persistence: "persistence" in params ? (params.persistence ?? "immediate") : "immediate",
     protocolEventSequences: new Map(),
@@ -4206,6 +4254,7 @@ async function snapshotWithDiagnostics(
       // session snapshot 的 `/` 目录与 workspace presentation 必须给出同一份灰度结论，
       // 否则关闭态下侧栏面板还能看到 `workflow`。
       dynamicWorkflowEnabled: context.appRuntimePreferences.dynamicWorkflowEnabled,
+      businessModelingEnabled: context.appRuntimePreferences.businessModelingEnabled ?? record.businessModelingEnabled,
       env: context.deps.env,
       logger: context.logger,
     },

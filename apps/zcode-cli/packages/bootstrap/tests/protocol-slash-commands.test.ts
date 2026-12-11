@@ -55,6 +55,7 @@ describe("protocol slash command surface", () => {
         // 按本目录顺序展示，产品要求工作流紧随目标之后（docs/ui/chat-composer-action-menu.md
         // 「工作流入口」），顺序由 APP_PROTOCOL_VISIBLE_BUILTIN_SLASH_COMMAND_NAMES 决定。
         { name: "workflow", source: "builtin" },
+        { name: "modeling", source: "builtin" },
         { name: "compact", source: "builtin" },
         { name: "init", source: "builtin" },
         { name: "review", source: "custom" },

@@ -147,7 +147,7 @@ export async function executeTurn(
 
 export async function executeTurnCommand(
   this: AgentRuntimeInternal,
-  input: string,
+  prompt: string,
   attachments?: TurnState["attachments"],
   options?: ExecuteTurnOptions,
   startReservation?: ActiveTurnStartReservation,
@@ -171,11 +171,11 @@ export async function executeTurnCommand(
       )
     : undefined;
   const admittedOutputStyle = this.config.outputStyle;
-  const compactInstructions = parseCompactCommand(input);
-  const rewindCommand = parseRewindCommand(input);
+  const compactInstructions = parseCompactCommand(prompt);
+  const rewindCommand = parseRewindCommand(prompt);
   const turnId = startReservation?.turnId ?? createTurnId();
   const queryId = options?.queryId ?? (options?.inputId as QueryId | undefined) ?? createQueryId();
-  const displayInput = options?.displayInput ?? input;
+  const displayInput = options?.displayInput ?? prompt;
   const inputOrigin = telemetryInputOrigin(options?.intent, options?.traceContext?.attributes);
   const baseTurnTraceContext =
     startReservation?.traceContext ??
@@ -200,7 +200,6 @@ export async function executeTurnCommand(
   const turnStartedAtMs = Date.now();
   const targetRunInputID = options?.inputId ?? String(turnId);
   const events: SessionEvent[] = [];
-  let turnMachine = TurnMachineImpl.create(this.sessionId, this.turnNumber, input, traceId, turnId);
   this.currentTurnFileChanges = new Map();
   if (!startReservation) this.reserveTurnStart(turnId, turnTraceContext, "regular");
 
@@ -264,6 +263,22 @@ export async function executeTurnCommand(
       const executionStartedAt = performance.timeOrigin + performance.now();
       beginLocalTurnPreparation(turnTraceContext, "execution")();
       throwIfTurnAborted(turnAbortSignal);
+      let input = prompt;
+      if (options?.businessModelingStart) {
+        // 准备简报与排队都不改变旧回合的工具注册表。到本轮取得执行权后再启用。
+        const modeling = this.businessModeling;
+        if (!modeling) throw new Error("业务建模存储不可用。");
+        const { briefing } = await modeling.armBusinessModeling(options.businessModelingStart);
+        input = briefing;
+        throwIfTurnAborted(turnAbortSignal);
+      }
+      let turnMachine = TurnMachineImpl.create(
+        this.sessionId,
+        this.turnNumber,
+        input,
+        traceId,
+        turnId,
+      );
       let admittedModel: Model | undefined;
       let effectiveExecutionSelection = admittedModelSelection;
       let effectiveRequestDependencies = options?.modelExecution?.requestDependencies;

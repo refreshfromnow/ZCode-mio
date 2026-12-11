@@ -122,6 +122,8 @@ import {
 } from "../zcode-protocol-legacy-types.js";
 
 export * from "../local-ttft/contract.js";
+import { businessModelingMethodContracts, businessModelingProtocolMethods } from "./business-modeling.js";
+export * from "./business-modeling.js";
 export {
   hookExecutionProjectionSchema,
   hookInvocationRowSchema,
@@ -507,6 +509,7 @@ export const zcodeProtocolMessageSchema = z.union([
 export type ZCodeProtocolMessage = z.infer<typeof zcodeProtocolMessageSchema>;
 
 export const zcodeProtocolNotifications = {
+  workspaceBusinessModelsChanged: "workspace/businessModelsChanged",
   pluginStartupDegraded: "startup/pluginsDegraded",
   storageStartup: "startup/storageState",
   providerRuntimeHeadersCancelled: "interaction/providerRuntimeHeadersCancelled",
@@ -2212,6 +2215,8 @@ export const zcodeSessionRuntimePreferencesResultSchema = z
     totalTokensReminderEnabled: z.boolean().default(false),
     // Agent 是否总在后台运行；旧 Host 缺席即按产品缺省开启。CLI 只在创建或冷恢复 runtime 时读取。
     agentAlwaysBackgroundEnabled: z.boolean().default(true),
+    executionMindmapEnabled: z.boolean().default(true),
+    businessModelingEnabled: z.boolean().default(true),
     subagentRuntimeConfigEnabled: z.boolean().optional(),
     // 旧 Host 缺席即不注册 App 控制工具；只由 Host 装配能力声明。
     appControlEnabled: z.boolean().optional(),
@@ -2780,6 +2785,30 @@ export const zcodeWorkspaceUpdateModelIoPreferencesResultSchema = z
   .strict();
 export type ZCodeWorkspaceUpdateModelIoPreferencesResult = z.infer<
   typeof zcodeWorkspaceUpdateModelIoPreferencesResultSchema
+>;
+
+export const zcodeExecutionMindmapPreferencesSchema = z.object({ enabled: z.boolean() }).strict();
+export type ZCodeExecutionMindmapPreferences = z.infer<typeof zcodeExecutionMindmapPreferencesSchema>;
+
+export const zcodeWorkspaceUpdateExecutionMindmapPreferencesParamsSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    preferences: zcodeExecutionMindmapPreferencesSchema,
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateExecutionMindmapPreferencesParams = z.infer<
+  typeof zcodeWorkspaceUpdateExecutionMindmapPreferencesParamsSchema
+>;
+
+export const zcodeWorkspaceUpdateExecutionMindmapPreferencesResultSchema = z
+  .object({
+    workspace: zcodeWorkspaceRefSchema,
+    enabled: z.boolean(),
+    updatedSessionCount: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ZCodeWorkspaceUpdateExecutionMindmapPreferencesResult = z.infer<
+  typeof zcodeWorkspaceUpdateExecutionMindmapPreferencesResultSchema
 >;
 
 export const zcodeWorkspaceUpdateOffPeakToolPolicyParamsSchema = z
@@ -4410,6 +4439,7 @@ export type SessionLifecycleFailure = z.infer<typeof sessionLifecycleFailureSche
 export type SessionLifecycleSnapshot = z.infer<typeof sessionLifecycleSnapshotSchema>;
 
 export const zcodeProtocolMethods = {
+  ...businessModelingProtocolMethods,
   appControlListProjects: appControlProtocol.listProjects.method,
   appControlListSessions: appControlProtocol.listSessions.method,
   appControlReadSession: appControlProtocol.readSession.method,
@@ -4474,6 +4504,7 @@ export const zcodeProtocolMethods = {
   providerRefreshRegistry: "provider/refreshRegistry",
   workspaceUpdateInteractionPreferences: "workspace/updateInteractionPreferences",
   workspaceUpdateModelIoPreferences: "workspace/updateModelIoPreferences",
+  workspaceUpdateExecutionMindmapPreferences: "workspace/updateExecutionMindmapPreferences",
   // Off-Peak 工具面门禁是 workspace 级事实（灰度 + 本地/远程），由 host 在 agent 就绪时同步；
   // CLI 对 legacy create/resume 与 v4 冷恢复统一读取。旧 CLI method-not-found → host 降级忽略。
   workspaceUpdateOffPeakToolPolicy: "workspace/updateOffPeakToolPolicy",
@@ -4579,6 +4610,7 @@ export const zcodeProtocolEmptyResultSchema = z.object({}).strict();
 // 最新 V4 主链已不再依赖旧版全量方法表；这里仅保留仍被兼容测试和 browser broker
 // 消费的最小契约集合，避免重新引入已移除的 legacy 方法。
 export const zcodeProtocolSessionMethodContracts = {
+  ...businessModelingMethodContracts,
   [zcodeProtocolMethods.mcpUiOpenInstance]: {
     params: zcodeMcpUiOpenInstanceParamsSchema,
     result: zcodeMcpUiOpenInstanceResultSchema,

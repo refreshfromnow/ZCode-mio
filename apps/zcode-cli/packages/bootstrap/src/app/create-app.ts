@@ -16,6 +16,7 @@ import {
 } from "@zcode/adapters/storage";
 import { createNodeLoggerFactory } from "@zcode/adapters/logging";
 import {
+  createConfig,
   createConfigWithPluginMigrations,
   resolvePath,
   resolveWorkspaceHookTrustIdentityForWorkspace,
@@ -33,6 +34,8 @@ import { createNodeContextSourceAdapter } from "@zcode/adapters/context";
 import { createMcpAdapter } from "@zcode/adapters/mcp";
 import {
   AgentRuntime,
+  BusinessModelStore,
+  businessModelDatabasePath,
   normalizeAgentProfiles,
   PermissionService,
   buildPluginReferenceCatalog,
@@ -122,6 +125,7 @@ import {
 import { resolveBuiltInNodeReplMcpServers } from "./built-in-node-repl.js";
 import { resolveZCodeCustomCommandPrompt } from "../custom-command-prompt.js";
 import { resolveZCodeBuiltinPromptCommandInvocation } from "../builtin-prompt-command.js";
+import { modelingCommandPrompt, resolveBuiltinModelingCommand } from "../builtin-modeling-command.js";
 import { BUILTIN_WORKFLOW_COMMAND_NAME } from "../builtin-workflow-command.js";
 import {
   loadPluginAgentTemplates,
@@ -250,6 +254,12 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     | Awaited<ReturnType<typeof createAppMcpConfigurationSource>>
     | undefined;
   let skillCatalogPending: ReturnType<typeof createAppSkillPort> | undefined;
+  const ownedBusinessModelStore = options.businessModelingStore === undefined ? new BusinessModelStore(() =>
+    businessModelDatabasePath(resolvePath(createConfig({
+      env: options.env, skipUserConfig: options.skipUserConfig, userConfigPath: options.userConfigPath,
+    }).config.storage.dir)),
+  ) : undefined;
+  const businessModelingStore = options.businessModelingStore ?? ownedBusinessModelStore;
   try {
     const storageRoot = resolvePath(configResult.config.storage.dir);
     const cliStorageRoot = getCliStorageRoot(storageRoot);
@@ -346,6 +356,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             resume: request.resume,
             traceContext: request.traceContext,
             sessionStore,
+            businessModelingStore,
             sessionControl: bindRoot(request.sessionId),
             // Bug 根因：后台根原先不传交互端口，Core 退回拒绝 broker，需要审批的工具被直接拒绝、
             // 用户看不到询问。改为共用启动方的同一个询问通道（TUI 审批队列 / headless 拒绝）；
@@ -363,6 +374,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             version: options.version,
             runtimeConfig: {
               workingDirectory: request.cwd,
+              businessModeling: { enabled: options.runtimeConfig?.businessModeling?.enabled },
               taskType: request.resume ? "fork" : "interactive",
               mode: "build",
             },
@@ -1000,6 +1012,8 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       currentSelection: () => getRuntime().getSessionModelSelection(),
     });
     runtime = new AgentRuntime(sessionId, runtimeConfig, {
+      businessModelingStore,
+      onBusinessModelChanged: options.onBusinessModelChanged,
       mcpConfigurationSource,
       ...(options.readSubagentRuntimeConfig
         ? {
@@ -1104,6 +1118,8 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     const inputFacade = createInputFacade({
       cliDefaultSelection,
       artifactStore,
+      handleControlPrompt: async (text, promptOptions) => resolveBuiltinModelingCommand(text)?.kind === "end"
+        ? getRuntime().runBusinessModelingEndCommand(text, promptOptions ?? {}) : undefined,
       customCommandPromptResolver: async (text, resolverOptions) => {
         const builtin = resolveZCodeBuiltinPromptCommandInvocation(text, {
           // 动态工作流灰度关闭时内置 `/workflow` 不得展开（DWG-03）。目录侧已经把它从 `/` 面板
@@ -1113,6 +1129,11 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
           workingDirectory,
         });
         if (builtin !== undefined) {
+          if (builtin.modeling?.kind === "start") {
+            const businessModelingStart = { scopeHint: builtin.modeling.scopeHint };
+            const briefing = getRuntime().prepareBusinessModeling(businessModelingStart);
+            return { briefing, businessModelingStart };
+          }
           if (builtin.name === BUILTIN_WORKFLOW_COMMAND_NAME) {
             // `/workflow` 的展开处就是 onDemand 会话的激活点（launch.md「On demand: activation」）：
             // 它先于 executeTurn，本轮首个模型请求就带着十个工具。alwaysOn / 已激活会话里是 no-op。
@@ -1361,6 +1382,28 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
         mcpPort?.refreshWorkspaceTrustAdmission?.() ?? Promise.resolve(),
       setModelIoFullRetentionEnabled: (enabled) =>
         modelAdapter.setModelIoFullRetentionEnabled(enabled),
+      setExecutionMindmapEnabled: (enabled) => runtime.setExecutionCoverageEnabled(enabled),
+      setBusinessModelingEnabled: (enabled) => runtime.setBusinessModelingEnabled(enabled),
+      startBusinessModeling: async (input) => {
+        const hint = input?.scopeHint;
+        const result = await inputFacade.sendInput(modelingCommandPrompt(hint?.toLowerCase() === "end" ? "./end" : hint), {
+          traceContext: input?.traceContext ?? traceContext, queueDelivery: "queue",
+        });
+        if (result.kind === "rejected") throw new Error(`无法启动业务建模（${result.reason}）。`);
+        if (result.kind === "started_turn") void result.completion.catch((error: unknown) => {
+          logger.warn("Business modeling turn failed", {
+            ...traceContextToLogContext(input?.traceContext ?? traceContext),
+            event: "business_modeling.turn.failed", error: error instanceof Error ? error.message : String(error),
+          });
+        });
+        return { state: runtime.getBusinessModelingState(), queued: result.kind === "queued" };
+      },
+      endBusinessModeling: async (note) => {
+        const { ended, recordId, state } = await runtime.endBusinessModeling(note);
+        return { ended, recordId, state };
+      },
+      getBusinessModelingState: () => runtime.getBusinessModelingState(),
+      notifyExternalBusinessModelClosed: (id) => runtime.handleExternalBusinessModelClosed(id),
       readToolResultArtifact: (uri) =>
         artifactStore.readToolResultArtifact({ uri, trace: traceContext }),
       // wire/staging 全程是 decoded chunk；只有完整 checksum commit 后才在
@@ -1485,6 +1528,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             await closeSession?.();
           }
         } finally {
+          ownedBusinessModelStore?.close();
           try {
             providerModelRuntime?.dispose();
           } finally {
@@ -1672,6 +1716,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     standaloneSessionControl?.attachRoot(app, standaloneRootProvenance);
     return app;
   } catch (error) {
+    ownedBusinessModelStore?.close();
     await standaloneSessionControl?.close();
     mcpConfigurationSource?.close();
     // 启动失败时 runtime 不会关闭端口；等获取完成后释放目录引用。

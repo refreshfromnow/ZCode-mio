@@ -26,12 +26,14 @@ export async function readWorkspacePresentation(
   rawParams: unknown,
 ) {
   const params = parseParams(zcodeWorkspaceReadPresentationParamsSchema, rawParams);
+  const active = [...context.sessions.values()].find((record) => record.workspace.workspaceKey === params.workspace.workspaceKey);
   return {
     workspace: params.workspace,
     mode: "build" as const,
     slashCommands: await listProtocolSlashCommands({
       // 灰度门是 Host 判定的 workspace 级事实，目录装配读进程缓存。
       dynamicWorkflowEnabled: context.appRuntimePreferences.dynamicWorkflowEnabled,
+      businessModelingEnabled: context.appRuntimePreferences.businessModelingEnabled ?? active?.businessModelingEnabled,
       env: context.deps.env,
       logger: context.logger,
       pluginPreparation: context.deps?.pluginPreparation,

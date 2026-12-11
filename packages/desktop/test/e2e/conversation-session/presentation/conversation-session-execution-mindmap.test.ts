@@ -1,10 +1,21 @@
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { TID_SIDE_PANE_TOGGLE, TID_WORKSPACE_HEADER } from "@zcode/shared/test-ids";
+import {
+  TID_SETTINGS_BACK_BUTTON,
+  TID_SETTINGS_EXECUTION_MINDMAP_SWITCH,
+  TID_SETTINGS_PAGE,
+  TID_SETTINGS_SECTION_NAV,
+  TID_SIDE_PANE_TOGGLE,
+  TID_TASK_SETTINGS_BUTTON,
+  TID_WORKSPACE_HEADER,
+  testId,
+} from "@zcode/shared/test-ids";
 import {
   clearAppData,
+  clickTestIdByDom,
   DEFAULT_WORKSPACE,
   getE2EAppDataPaths,
+  readSettings,
   waitForWorkspaceApp,
 } from "#e2e/helpers/desktop-app";
 import { restartIntoWorkspacePreservingProfile } from "#e2e/helpers/model-provider-restart-runtime";
@@ -277,14 +288,106 @@ async function openSidePaneLauncher() {
   await filesItem.waitForDisplayed({ timeout: 10_000 });
 }
 
+const settingsPage = () => $(`[data-testid="${TID_SETTINGS_PAGE}"]`);
+const executionMindmapSetting = () =>
+  $(`[data-testid="${TID_SETTINGS_EXECUTION_MINDMAP_SWITCH}"]`);
+
+async function setUiLocale(locale: string) {
+  await browser.execute((nextLocale) => {
+    const actions = (
+      window as typeof window & {
+        __testActions?: { setLocale(value: string): void };
+      }
+    ).__testActions;
+    if (!actions) throw new Error("Missing UI test actions");
+    actions.setLocale(nextLocale);
+  }, locale);
+  await browser.waitUntil(
+    () => browser.execute((nextLocale) => document.documentElement.lang === nextLocale, locale),
+    { timeout: 10_000, timeoutMsg: `界面语言没有切换为 ${locale}` },
+  );
+}
+
+async function openMindmapSettingThroughSearch() {
+  const page = settingsPage();
+  if (!(await page.isDisplayed())) {
+    await clickTestIdByDom(TID_TASK_SETTINGS_BUTTON);
+    await page.waitForDisplayed({ timeout: 15_000 });
+  }
+
+  await clickTestIdByDom(testId(TID_SETTINGS_SECTION_NAV, "general"));
+  await clickTestIdByDom("settings-search-open");
+  const input = $('[data-testid="settings-search-input"]');
+  await input.waitForDisplayed({ timeout: 10_000 });
+  await input.setValue("思维导图");
+
+  const result = $('[data-settings-search-result="settings.executionMindmap"]');
+  await result.waitForDisplayed({ timeout: 10_000 });
+  await result.click();
+  await $('[data-testid="settings-search-dialog"]').waitForDisplayed({
+    reverse: true,
+    timeout: 10_000,
+  });
+
+  const control = executionMindmapSetting();
+  await control.waitForDisplayed({ timeout: 15_000 });
+  await control.scrollIntoView();
+  return control;
+}
+
+async function openMindmapSettingForCleanup() {
+  const page = settingsPage();
+  if (!(await page.isDisplayed())) {
+    await clickTestIdByDom(TID_TASK_SETTINGS_BUTTON);
+    await page.waitForDisplayed({ timeout: 15_000 });
+  }
+
+  const searchDialog = $('[data-testid="settings-search-dialog"]');
+  if (await searchDialog.isDisplayed()) await browser.keys("Escape");
+
+  const agentBehavior = testId(TID_SETTINGS_SECTION_NAV, "agentBehavior");
+  const navigation = $(`[data-testid="${agentBehavior}"]`);
+  if ((await navigation.getAttribute("aria-current")) !== "page") {
+    await clickTestIdByDom(agentBehavior);
+  }
+
+  const control = executionMindmapSetting();
+  await control.waitForDisplayed({ timeout: 15_000 });
+  await control.scrollIntoView();
+  return control;
+}
+
+async function setMindmapEnabled(
+  control: ReturnType<typeof executionMindmapSetting>,
+  enabled: boolean,
+) {
+  if ((await control.getAttribute("aria-checked")) !== String(enabled)) {
+    await control.click();
+  }
+  await browser.waitUntil(
+    async () => ((await readSettings()).executionMindmapEnabled !== false) === enabled,
+    {
+      timeout: 15_000,
+      timeoutMsg: `执行思维导图设置没有保存为 ${enabled}`,
+    },
+  );
+  await browser.waitUntil(
+    async () => (await control.getAttribute("aria-checked")) === String(enabled),
+    {
+      timeout: 10_000,
+      timeoutMsg: `执行思维导图开关没有更新为 ${enabled}`,
+    },
+  );
+}
+
 describe("V4 Execution mind map E2E", () => {
   after(async () => {
     await browser.electron.restoreAllMocks();
     await clearAppData();
   });
 
-  it("opens from the status capsule and exercises local history and canvas controls", async function () {
-    this.timeout(120_000);
+  it("opens the mindmap, exercises its canvas, and honors global settings", async function () {
+    this.timeout(180_000);
     await waitForWorkspaceApp(DEFAULT_WORKSPACE, 45_000);
     const paths = getE2EAppDataPaths();
     await restartIntoWorkspacePreservingProfile(DEFAULT_WORKSPACE, {
@@ -494,6 +597,69 @@ describe("V4 Execution mind map E2E", () => {
     await $(rootSelector).waitForDisplayed({ timeout: 10_000 });
     for (const selector of sectionSelectors) {
       await $(selector).waitForDisplayed({ timeout: 10_000 });
+    }
+
+    const originalLocale = await browser.execute(() => document.documentElement.lang);
+    const originalMindmapEnabled = (await readSettings()).executionMindmapEnabled ?? true;
+    try {
+      await setUiLocale("zh-CN");
+
+      let mindmapSetting = await openMindmapSettingThroughSearch();
+      expect((await mindmapSetting.getAttribute("aria-checked")) === "true").toBe(true);
+      await setMindmapEnabled(mindmapSetting, false);
+      await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON);
+      await settingsPage().waitForDisplayed({ reverse: true, timeout: 10_000 });
+      await selectV4TaskById(SESSION_ID, 30_000);
+
+      const disabledCapsule = $(MINDMAP_CAPSULE_SELECTOR);
+      await browser.waitUntil(async () => !(await disabledCapsule.isExisting()), {
+        timeout: 10_000,
+        timeoutMsg: "关闭全局设置后执行思维导图胶囊仍然存在",
+      });
+      await browser.waitUntil(async () => !(await pane.isExisting()), {
+        timeout: 10_000,
+        timeoutMsg: "关闭全局设置后执行思维导图面板仍然存在",
+      });
+      await ensureMindmapSidePaneExpanded();
+      await openSidePaneLauncher();
+      const disabledMindmapTab = $(
+        '[data-state="active"] [data-side-pane-open-tab-item="execution-mindmap"]',
+      );
+      await browser.waitUntil(async () => !(await disabledMindmapTab.isExisting()), {
+        timeout: 10_000,
+        timeoutMsg: "关闭全局设置后侧栏仍然列出执行思维导图",
+      });
+      await browser.keys("Escape");
+
+      mindmapSetting = await openMindmapSettingThroughSearch();
+      await setMindmapEnabled(mindmapSetting, true);
+      await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON);
+      await settingsPage().waitForDisplayed({ reverse: true, timeout: 10_000 });
+      await selectV4TaskById(SESSION_ID, 30_000);
+
+      const restoredCapsule = $(MINDMAP_CAPSULE_SELECTOR);
+      await restoredCapsule.waitForDisplayed({ timeout: 10_000 });
+      expect(await restoredCapsule.getAttribute("aria-pressed")).toBe("false");
+      expect(await pane.isExisting()).toBe(false);
+      await restoredCapsule.click();
+      await pane.waitForDisplayed({ timeout: 15_000 });
+      await browser.waitUntil(
+        async () => (await restoredCapsule.getAttribute("aria-pressed")) === "true",
+        { timeout: 5_000, timeoutMsg: "启用后点击胶囊没有打开执行思维导图" },
+      );
+      await browser.waitUntil(async () => (await pane.getAttribute("data-status")) === "live", {
+        timeout: 30_000,
+        timeoutMsg: "中文界面重新打开后导图没有进入 live 状态",
+      });
+      const localizedSearch = $('[data-testid="execution-mindmap"] input[type="search"]');
+      await localizedSearch.setValue(INTEL_HOSTNAME);
+      await $(`button[aria-label="${INTEL_HOSTNAME}"]`).waitForDisplayed({ timeout: 10_000 });
+    } finally {
+      const cleanupSetting = await openMindmapSettingForCleanup();
+      await setMindmapEnabled(cleanupSetting, originalMindmapEnabled);
+      await setUiLocale(originalLocale);
+      await clickTestIdByDom(TID_SETTINGS_BACK_BUTTON);
+      await settingsPage().waitForDisplayed({ reverse: true, timeout: 10_000 });
     }
   });
 });

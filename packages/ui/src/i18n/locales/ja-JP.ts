@@ -3821,6 +3821,15 @@ const jaJP: Record<string, string> = {
   "settings.modelIoFullRetention": "モデルの入出力を完全に保持",
   "settings.modelIoFullRetentionDescription":
     "圧縮、サイズ制限、自動削除なしで、モデルのリクエストと応答を完全に保持します。",
+  "settings.executionMindmap": "実行マインドマップ",
+  "settings.executionMindmapDescription":
+    "セッションの目標、API の検証状況、得られた手がかりをリアルタイムで表示し、/goal モードで検証漏れを確認します。オフにすると、マインドマップを開くボタンが非表示になり、分析と /goal での検証漏れの自動確認・続行が停止します。",
+  "settings.executionMindmapSaveError": "実行マインドマップの設定を保存できませんでした",
+  "workspace.openBusinessModeling": "業務モデリング",
+  "settings.businessModeling": "業務モデリング",
+  "settings.businessModelingDescription":
+    "対象サイトの OpenAPI ドキュメント、ソースコードの呼び出し経路、権限チェック、業務ロジックをプロジェクトごとに保存します。オフにするとサイドバーと入力欄下部の項目が非表示になり、モデリングツールが解除されます。",
+  "settings.businessModelingSaveError": "業務モデリングの設定を保存できませんでした",
   "settings.performanceMode": "パフォーマンスモード",
   "settings.performanceModeDescription": "描画する出力を簡素化してパフォーマンスを向上させます。",
   "settings.taskAutoArchive": "古いセッションを自動アーカイブ",

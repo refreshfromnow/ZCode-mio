@@ -28,6 +28,7 @@ TUI 的 slash command 候选列表见 [`tui-slash-command-suggestions.md`](./tui
 - `/mcp [list|status|connect <server>|disconnect <server>]`: 查询或管理当前 session 可见的 MCP server 连接状态；命令层只调用 app/server 暴露的 MCP 管理接口。
 - `/mode [plan|build|edit|yolo]`: 查询或切换当前 TUI session 的 permission mode；交互式 composer 输入 `/mode` 时打开与 `/model` 同形态的本地 popup，选择项提交显式 `/mode <mode>`；`edit` 自动接受 `Write`、`Edit`、`ApplyPatch` 等文件编辑工具，其他高风险或非编辑操作仍按 build 策略确认；`auto` 可显示但暂不允许从 TUI 切入。
 - `/model [list|main|lite|provider/model]`: 查询或切换当前 session 的主模型；可选模型来自 `model.main`、`model.lite` 和所有已配置 `provider.*.models`，状态归 app/server 保存，TUI 不持有模型状态。
+- `/modeling [end|<target-or-source>]` 开启当前会话的[业务建模](./business-modeling.md)，可指定目标站点或源码范围。`end` 结束本次建模。全局开关关闭时，帮助和候选列表隐藏该命令。
 - `/new`: 启动一个新的 root session，并把当前 TUI 后续 prompt 切到该 session。该命令不发送模型请求、不恢复最近会话、不复制旧 session 的 transcript 或 checkpoint；permission mode/model 等 session runtime 配置按当前 CLI/TUI 配置重新初始化。创建失败时错误向上冒泡，由 TUI 按普通命令失败显示。`/clear` 是它的别名，行为必须完全一致。
 - `/resume [sessionId]`: 有参数时恢复指定 session；无参数时恢复当前目录最近活动的 root session。这里的 `sessionId` 是 ZCode session id，通常形如 `sess_...`，对应 CLI JSON 输出里的 `sessionId` 字段，不是 `traceId`、`turnId`、`messageId` 或 `toolCallId`。`/continue` 是 `/resume` 的别名。
 - `/rewind [latest|checkpointId]`: 走 core checkpoint/rewind 路径，查看最新 checkpoint 或按目标 checkpoint 恢复 workspace 文件。

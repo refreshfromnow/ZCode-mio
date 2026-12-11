@@ -6,6 +6,7 @@ import {
 // 分屏叶子 pane：Focus 层外壳 + per-pane 数据面接线 + 恢复守卫。宿主 = V4WorkspaceChatArea。
 import { memo, useCallback, useEffect, useMemo, type CSSProperties, type ReactNode } from "react";
 import { TID_V4_PANE_SHELL, testId } from "@zcode/shared/test-ids";
+import type { BusinessModelingCapsuleBinding } from "@/business-modeling/contract.js";
 import type {
   GitChangeSourceId,
   GitRepositorySummary,
@@ -231,6 +232,7 @@ export interface WorkbenchShellBinding {
   onOpenSubagentDirectory?: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
   onOpenExecutionMindmap?: () => void;
   executionMindmapOpen?: boolean;
+  businessModeling?: BusinessModelingCapsuleBinding;
   onSyncSubagentSessionTabs?: (request: SyncSubagentSessionTabsRequest) => void;
   onOpenSelectionSideChat?: (request: OpenSelectionSideChatRequest) => void;
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
@@ -461,6 +463,7 @@ export function WorkbenchLeafPane({
           onOpenSubagentDirectory={shell.onOpenSubagentDirectory}
           onOpenExecutionMindmap={isActiveShellSession ? shell.onOpenExecutionMindmap : undefined}
           executionMindmapOpen={isActiveShellSession && shell.executionMindmapOpen}
+          businessModeling={isActiveShellSession ? shell.businessModeling : undefined}
           onSyncSubagentSessionTabs={shell.onSyncSubagentSessionTabs}
           onOpenSelectionSideChat={shell.onOpenSelectionSideChat}
           onOpenPlanDetail={shell.onOpenPlanDetail}

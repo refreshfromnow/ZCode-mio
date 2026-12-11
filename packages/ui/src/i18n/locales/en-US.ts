@@ -4162,6 +4162,15 @@ const enUS: Record<string, string> = {
   "settings.modelIoFullRetention": "Keep complete model I/O",
   "settings.modelIoFullRetentionDescription":
     "Keep complete model requests and responses without compression, size limits, or automatic deletion.",
+  "settings.executionMindmap": "Execution mind map",
+  "settings.executionMindmapDescription":
+    "View session goals, API testing activity, and findings in real time, and check coverage gaps in /goal mode. Turning this off hides the mind map entry, stops analysis, and disables automatic follow-up for /goal coverage gaps.",
+  "settings.executionMindmapSaveError": "Could not save the execution mind map setting",
+  "workspace.openBusinessModeling": "Business Modeling",
+  "settings.businessModeling": "Business Modeling",
+  "settings.businessModelingDescription":
+    "Archive a site's OpenAPI documentation, source call chains, authorization checks, and business logic by project. Turning this off hides the sidebar and composer entries and unloads the modeling tools.",
+  "settings.businessModelingSaveError": "Could not save the business modeling setting",
   "settings.performanceMode": "Performance mode",
   "settings.performanceModeDescription": "Simplify rendered output to improve performance.",
   "settings.taskAutoArchive": "Auto-archive old sessions",

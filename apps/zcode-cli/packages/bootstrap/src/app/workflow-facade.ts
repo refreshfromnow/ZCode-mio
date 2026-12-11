@@ -282,10 +282,12 @@ async function createWorkflowChildRuntime(
   },
 ): Promise<AgentRuntime> {
   const childMcp = await deps.runtime.createChildMcpAccess();
+  const modeling = deps.runtime.getBusinessModelingChildBindings?.();
   return new AgentRuntime(
     options.childSessionId,
     {
       ...deps.runtimeConfig,
+      ...modeling?.config,
       mcp: childMcp.config,
       agentName: options.workflowKind === "expert" ? "zcode-expert" : "zcode-workflow",
       // workflow child 不在 Guarded 合同内；只隔离父任务模式，不继承审批。
@@ -304,6 +306,7 @@ async function createWorkflowChildRuntime(
       agentTelemetryCausationMode: "linked_root",
       eventStore: createInMemorySessionEventStore(),
       sessionStore: deps.sessionStore,
+      ...modeling?.deps,
       logger: deps.logger,
       executionPort:
         deps.appOptions.executionPort ??

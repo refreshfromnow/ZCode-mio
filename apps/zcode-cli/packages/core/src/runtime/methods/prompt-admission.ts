@@ -24,6 +24,9 @@ export async function admitPrompt(
   attachments?: Parameters<AgentRuntimeInternal["executeTurn"]>[1],
   options?: PromptAdmissionOptions,
 ): Promise<PromptAdmissionReceipt> {
+  // 队列保留原始建模命令，提升时按当时的会话范围重新准备，且只能作为独立回合执行。
+  const queuedInput = options?.businessModelingStart ? options.displayInput ?? input : input;
+  const queueDelivery = options?.businessModelingStart ? "queue" : options?.queueDelivery;
   if (options?.requireQueue === true) {
     // Bug 根因：Highspeed 临时 provider 只能在独立 turn 的提升边界安装。如果仅依据
     // Bootstrap 的 busy 快照决定是否排队，状态在跨层 await 期间转为空闲会误用普通模型启动。
@@ -32,7 +35,7 @@ export async function admitPrompt(
       automationId: options.automationId,
       commandKind: options.commandKind,
       delivery: "queue",
-      input,
+      input: queuedInput,
       inputId: options.inputId,
       intent: admissionIntent(options.intent, "queue"),
       modelSelectionScope: options.modelExecution?.selectionScope,
@@ -64,12 +67,12 @@ export async function admitPrompt(
     const canSteer =
       attachments === undefined &&
       activeTurn?.steerable === true &&
-      (options?.queueDelivery === "guide" ||
+      (queueDelivery === "guide" ||
         options?.delivery === "auto" ||
         options?.delivery === "steer_active_turn") &&
-      options?.queueDelivery !== "queue";
+      queueDelivery !== "queue";
     if (canSteer) {
-      const delivery = options?.queueDelivery === "guide" ? "guide" : undefined;
+      const delivery = queueDelivery === "guide" ? "guide" : undefined;
       return await this.steerTurn({
         automationId: options?.automationId,
         commandKind: options?.commandKind,
@@ -86,14 +89,13 @@ export async function admitPrompt(
       });
     }
 
-    const delivery =
-      options?.queueDelivery === "guide" && attachments === undefined ? "guide" : "queue";
+    const delivery = queueDelivery === "guide" && attachments === undefined ? "guide" : "queue";
     return await this.enqueueDeferredInput({
       attachments,
       automationId: options?.automationId,
       commandKind: options?.commandKind,
       delivery,
-      input,
+      input: queuedInput,
       inputPresentation:
         options?.inputPresentation ?? (!options?.inputSource ? "user_steer" : undefined),
       inputId: options?.inputId,

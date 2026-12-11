@@ -3795,6 +3795,15 @@ const ruRU: Record<string, string> = {
   "settings.modelIoFullRetention": "Хранить полный ввод-вывод модели",
   "settings.modelIoFullRetentionDescription":
     "Хранить полные запросы и ответы модели без сжатия, лимитов размера и автоудаления.",
+  "settings.executionMindmap": "Карта выполнения",
+  "settings.executionMindmapDescription":
+    "Показывает цели сеанса, ход проверки API и найденные сведения в реальном времени. В режиме /goal помогает выявлять пропуски в проверке. При отключении кнопка карты скрывается, анализ и автоматическое продолжение проверки в режиме /goal прекращаются.",
+  "settings.executionMindmapSaveError": "Не удалось сохранить настройку карты выполнения",
+  "workspace.openBusinessModeling": "Бизнес-моделирование",
+  "settings.businessModeling": "Бизнес-моделирование",
+  "settings.businessModelingDescription":
+    "Храните документацию OpenAPI, цепочки вызовов в исходном коде, проверки прав и бизнес-логику сайта по проектам. При выключении пункты в боковой панели и под полем ввода скрываются, а инструменты моделирования отключаются.",
+  "settings.businessModelingSaveError": "Не удалось сохранить настройку бизнес-моделирования",
   "settings.performanceMode": "Режим производительности",
   "settings.performanceModeDescription":
     "Упростить отрисовку вывода для повышения производительности.",

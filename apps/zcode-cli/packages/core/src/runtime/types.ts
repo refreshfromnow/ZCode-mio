@@ -149,6 +149,9 @@ export interface AgentRuntimeConfig {
   permissionTimeoutMs?: number;
   compact?: AutoCompactPolicyConfig;
   targetCompletionVerification?: { enabled?: boolean };
+  /** 控制 /goal 覆盖缺口复查，缺省开启。 */
+  executionCoverage?: { enabled?: boolean };
+  businessModeling?: { enabled?: boolean; workspaceKey?: string; sessionTitle?: string };
   /** token 预算提醒；创建 runtime 时固定，缺省关闭（loop/meta-user-context.md）。 */
   totalTokensReminder?: { enabled?: boolean };
   midConversationSystem?: {
@@ -371,6 +374,9 @@ export interface MemoryRuntimeConfig {
 export type McpStartupPolicy = "blocking" | "background";
 
 export interface AgentRuntimeDeps {
+  businessModelingStore?: import("./business-modeling/index.js").BusinessModelingStorePort;
+  businessModelingParent?: import("./business-modeling/index.js").SessionBusinessModeling;
+  onBusinessModelChanged?: (change: import("@zcode/shared/business-modeling").BusinessModelChange) => void;
   /** 只读目录入口；必须同步读取内存，不在请求收集阶段进行 I/O。 */
   getAgentDefinitions?: GetAgentDefinitions;
   /** 新父上下文读取一次；子执行不得继承此加载器。 */
@@ -563,6 +569,8 @@ export interface ExecuteTurnOptionsBase {
     currentUrl?: string;
   };
   continueActiveTargetAfterTurn?: boolean;
+  /** 建模回合取得执行权后校验范围并启用写工具。 */
+  businessModelingStart?: { scopeHint?: string };
   displayInput?: string;
   /**
    * `input` 从此下标起是调用方追加的引擎文本（dwf ask 尾注 / nudge）。只进 TurnStarted 与用户

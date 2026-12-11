@@ -11,11 +11,13 @@ import {
   type SessionTaskType,
 } from "@zcode/contracts";
 import { EXPLORE_AGENT_ALLOWED_TOOLS } from "../../subagent/explore-tools.js";
+import { BUSINESS_MODELING_READ_TOOL_NAMES } from "../business-modeling/contract.js";
 import type { AgentRuntimeConfig } from "../types.js";
 import type { DynamicWorkflowToolSurfaceDeferral } from "../../tool/types.js";
 import { normalizeToolNameAlias } from "../../tool/tool-visibility.js";
 
-const EXPLORE_AGENT_ALLOWED_TOOL_SET = new Set<string>(EXPLORE_AGENT_ALLOWED_TOOLS);
+const EXPLORE_TOOLS = [...EXPLORE_AGENT_ALLOWED_TOOLS, ...BUSINESS_MODELING_READ_TOOL_NAMES];
+const EXPLORE_AGENT_ALLOWED_TOOL_SET = new Set<string>(EXPLORE_TOOLS);
 
 /**
  * workflow child 运行时额外不注册的工具。
@@ -161,7 +163,7 @@ export function resolveBuiltInToolAllowlist(
   }
 
   if (!normalizedAllowlist) {
-    return appendChildControlTool(config, EXPLORE_AGENT_ALLOWED_TOOLS);
+    return appendChildControlTool(config, EXPLORE_TOOLS);
   }
 
   return appendChildControlTool(

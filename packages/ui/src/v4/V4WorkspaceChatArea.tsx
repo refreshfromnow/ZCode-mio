@@ -7,6 +7,7 @@ import type {
   ZCodeTaskChangeSummary,
 } from "@zcode/shared";
 import type { CodeViewerSource } from "@/lib/codeViewer.js";
+import type { BusinessModelingCapsuleBinding } from "@/business-modeling/contract.js";
 import type { AssistantPreviewCardsAutoOpenRequest } from "@/lib/assistantPreviewCards.js";
 import type { OpenAutomationsMain } from "@/lib/taskNavigationHistory.js";
 import type { MessageFileLinkTarget } from "@/components/ai-elements/message.js";
@@ -103,6 +104,7 @@ export interface V4WorkspaceChatAreaProps {
   onOpenSubagentDirectory?: (request: OpenScopedSubagentDirectorySideTabRequest) => void;
   onOpenExecutionMindmap?: () => void;
   executionMindmapOpen?: boolean;
+  businessModeling?: BusinessModelingCapsuleBinding;
   onSyncSubagentSessionTabs?: (request: SyncSubagentSessionTabsRequest) => void;
   onOpenSelectionSideChat?: (request: OpenSelectionSideChatRequest) => void;
   onOpenPlanDetail?: (request: OpenScopedPlanDetailSideTabRequest) => void;
@@ -167,6 +169,7 @@ export function V4WorkspaceChatArea({
   onOpenSubagentDirectory,
   onOpenExecutionMindmap,
   executionMindmapOpen,
+  businessModeling,
   onSyncSubagentSessionTabs,
   onOpenSelectionSideChat,
   onOpenPlanDetail,
@@ -295,6 +298,7 @@ export function V4WorkspaceChatArea({
       onOpenSubagentDirectory,
       onOpenExecutionMindmap,
       executionMindmapOpen,
+      businessModeling,
       onSyncSubagentSessionTabs,
       onOpenSelectionSideChat,
       onOpenPlanDetail,
@@ -344,6 +348,7 @@ export function V4WorkspaceChatArea({
       onOpenSubagentDirectory,
       onOpenExecutionMindmap,
       executionMindmapOpen,
+      businessModeling,
       onSyncSubagentSessionTabs,
       onOpenSelectionSideChat,
       onOpenPlanDetail,
